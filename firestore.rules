@@ -1,0 +1,412 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — dBdelAlma (Firebase Project: db-mcloud)
+// ===============================================================
+//
+// All application data is strictly namespaced under /dBdelAlma/workspace
+// so that other future applications hosted in the shared `db-mcloud`
+// Firebase project remain completely isolated and denied by default.
+//
+// Access Control:
+//   - Whitelist-only collaborative family workspace via Google Sign-In.
+//   - Requires authenticated user with a verified email matching one of:
+//       * dbaezh78@gmail.com
+//       * jdbaezh@gmail.com
+//       * djbaez.bd@gmail.com
+//   - All paths outside /dBdelAlma/workspace/** are strictly denied.
+//
+// Document: /dBdelAlma/workspace
+//   - Optional metadata/namespace container document.
+//   - Read-only for allowed family members; direct client writes denied.
+//
+// Collection: /dBdelAlma/workspace/songs/{songId}
+// Document ID: Auto-generated or custom ID (1..128 chars)
+// Fields:
+//   - title: string (required, 1..200 chars) - Song title
+//   - stylePrompt: string (required, 0..1500 chars) - English style prompt for Suno
+//   - styleNotes: string (required, 0..1500 chars) - Spanish notes/explanation for style
+//   - lyrics: string (required, 0..15000 chars) - Song lyrics and [metatags]
+//   - excludeStyles: string (optional, 0..500 chars) - Styles to exclude in Suno
+//   - status: string (required, enum: 'borrador' | 'en_suno' | 'finalizada')
+//   - sunoUrl: string (optional, 0..500 chars, empty string or valid http/https URL)
+//   - notes: string (optional, 0..5000 chars) - Additional production/creative notes
+//   - stanzaComments: list<map> (optional, 0..30 items) - Anchored stanza/line comments
+//       Each item is a strict map with keys:
+//         * id: string (1..64 chars)
+//         * lineIndex: int (0..5000)
+//         * stanzaLabel: string (0..120 chars)
+//         * anchorText: string (0..300 chars)
+//         * text: string (1..2000 chars)
+//         * authorEmail: string (valid email <=254 chars)
+//         * updatedAtMs: int (>= 0)
+//   - createdByEmail: string (required, valid email <=254 chars, must equal caller email on create, immutable)
+//   - createdByName: string (required, 0..120 chars, immutable)
+//   - updatedByEmail: string (required, must equal caller email on create and update)
+//   - createdAt: timestamp (required, near request.time on create, immutable)
+//   - updatedAt: timestamp (required, near request.time on create and update)
+//
+// Collection: /dBdelAlma/workspace/customTags/{tagId}
+// Document ID: Auto-generated or custom ID (1..128 chars)
+// Fields:
+//   - labelEs: string (required, 1..120 chars) - Spanish display name
+//   - tagEn: string (required, 1..600 chars) - English Suno tag text
+//   - descriptionEs: string (required, 0..1000 chars) - Spanish explanation of tag behavior
+//   - category: string (required, enum: 'estructura' | 'pausas' | 'instrumentos' | 'voz' | 'efectos' | 'personalizada')
+//   - keywords: list<string> (required, 0..20 items, each string 1..80 chars) - Search keywords
+//   - createdByEmail: string (required, valid email <=254 chars, must equal caller email on create, immutable)
+//   - createdAt: timestamp (required, near request.time on create, immutable)
+//   - updatedAt: timestamp (required, near request.time on create and update)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is from an authenticated user
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user is one of the 3 whitelisted family members
+    // with a verified Google Sign-In email address
+    function isAllowedFamilyMember() {
+      return isAuthenticated() &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email_verified == true &&
+             'email' in request.auth.token &&
+             request.auth.token.email is string &&
+             request.auth.token.email in [
+               'dbaezh78@gmail.com',
+               'jdbaezh@gmail.com',
+               'djbaez.bd@gmail.com'
+             ];
+    }
+
+    // Check if user owns a user-scoped resource (standard utility)
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Verify UID hasn't been tampered with on create (standard utility)
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+             request.resource.data.uid == request.auth.uid;
+    }
+
+    // Ensure UID is not modified on update (standard utility)
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+             request.resource.data.uid == resource.data.uid;
+    }
+
+    // Validate that all required keys are present
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that no unexpected/extraneous keys exist (strict schema)
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Ensure specified immutable fields are neither modified nor removed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate a required string field's type and character bounds
+    function isValidString(data, field, minLen, maxLen) {
+      return data[field] is string &&
+             data[field].size() >= minLen &&
+             data[field].size() <= maxLen;
+    }
+
+    // Validate an optional string field (absent, or string within bounds)
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+             (data[field] is string &&
+              data[field].size() >= minLen &&
+              data[field].size() <= maxLen);
+    }
+
+    // Validate HTTP(S) URL format (blocks javascript:, data:, etc.)
+    function isValidUrl(url) {
+      return url is string &&
+             (url.matches('^https://.+') || url.matches('^http://.+'));
+    }
+
+    // Validate an optional URL field that may be omitted or empty string
+    function isValidOptionalUrl(data, field, maxLen) {
+      return !(field in data) ||
+             (data[field] is string &&
+              data[field].size() <= maxLen &&
+              (data[field].size() == 0 || isValidUrl(data[field])));
+    }
+
+    // Validate email format and RFC max length
+    function isValidEmail(email) {
+      return email is string &&
+             email.size() <= 254 &&
+             email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    // Validate timestamp is within a +/- 5 minute window of server request.time
+    // Supports both serverTimestamp() (exact match) and minor client clock skew
+    // while preventing arbitrary backdating or future-dating
+    function isTimestampNearNow(ts) {
+      return ts is timestamp &&
+             ts >= request.time - duration.value(5, 'm') &&
+             ts <= request.time + duration.value(5, 'm');
+    }
+
+    // Validate a single keyword item at index `idx` (deep array inspection)
+    function isValidKeywordAt(items, idx) {
+      return items.size() <= idx ||
+             (items[idx] is string && items[idx].size() >= 1 && items[idx].size() <= 80);
+    }
+
+    // Validate keywords list: must be a list of at most 20 non-empty strings (<=80 chars each)
+    function isValidKeywordsList(items) {
+      return items is list &&
+             items.size() <= 20 &&
+             isValidKeywordAt(items, 0) && isValidKeywordAt(items, 1) &&
+             isValidKeywordAt(items, 2) && isValidKeywordAt(items, 3) &&
+             isValidKeywordAt(items, 4) && isValidKeywordAt(items, 5) &&
+             isValidKeywordAt(items, 6) && isValidKeywordAt(items, 7) &&
+             isValidKeywordAt(items, 8) && isValidKeywordAt(items, 9) &&
+             isValidKeywordAt(items, 10) && isValidKeywordAt(items, 11) &&
+             isValidKeywordAt(items, 12) && isValidKeywordAt(items, 13) &&
+             isValidKeywordAt(items, 14) && isValidKeywordAt(items, 15) &&
+             isValidKeywordAt(items, 16) && isValidKeywordAt(items, 17) &&
+             isValidKeywordAt(items, 18) && isValidKeywordAt(items, 19);
+    }
+
+    // Validate a single stanza comment map (strict schema, types, and size bounds)
+    function isValidStanzaComment(item) {
+      let allowedKeys = [
+        'id',
+        'lineIndex',
+        'stanzaLabel',
+        'anchorText',
+        'text',
+        'authorEmail',
+        'updatedAtMs'
+      ];
+      return item is map &&
+             item.keys().hasAll(allowedKeys) &&
+             item.keys().hasOnly(allowedKeys) &&
+             item.id is string &&
+             item.id.size() >= 1 &&
+             item.id.size() <= 64 &&
+             item.lineIndex is int &&
+             item.lineIndex >= 0 &&
+             item.lineIndex <= 5000 &&
+             item.stanzaLabel is string &&
+             item.stanzaLabel.size() <= 120 &&
+             item.anchorText is string &&
+             item.anchorText.size() <= 300 &&
+             item.text is string &&
+             item.text.size() >= 1 &&
+             item.text.size() <= 2000 &&
+             isValidEmail(item.authorEmail) &&
+             item.updatedAtMs is int &&
+             item.updatedAtMs >= 0;
+    }
+
+    // Validate a single stanza comment at index `idx` (deep array inspection)
+    function isValidStanzaCommentAt(items, idx) {
+      return items.size() <= idx || isValidStanzaComment(items[idx]);
+    }
+
+    // Validate stanzaComments list: must be a list of at most 30 valid comment maps
+    function isValidStanzaCommentsList(items) {
+      return items is list &&
+             items.size() <= 30 &&
+             isValidStanzaCommentAt(items, 0) && isValidStanzaCommentAt(items, 1) &&
+             isValidStanzaCommentAt(items, 2) && isValidStanzaCommentAt(items, 3) &&
+             isValidStanzaCommentAt(items, 4) && isValidStanzaCommentAt(items, 5) &&
+             isValidStanzaCommentAt(items, 6) && isValidStanzaCommentAt(items, 7) &&
+             isValidStanzaCommentAt(items, 8) && isValidStanzaCommentAt(items, 9) &&
+             isValidStanzaCommentAt(items, 10) && isValidStanzaCommentAt(items, 11) &&
+             isValidStanzaCommentAt(items, 12) && isValidStanzaCommentAt(items, 13) &&
+             isValidStanzaCommentAt(items, 14) && isValidStanzaCommentAt(items, 15) &&
+             isValidStanzaCommentAt(items, 16) && isValidStanzaCommentAt(items, 17) &&
+             isValidStanzaCommentAt(items, 18) && isValidStanzaCommentAt(items, 19) &&
+             isValidStanzaCommentAt(items, 20) && isValidStanzaCommentAt(items, 21) &&
+             isValidStanzaCommentAt(items, 22) && isValidStanzaCommentAt(items, 23) &&
+             isValidStanzaCommentAt(items, 24) && isValidStanzaCommentAt(items, 25) &&
+             isValidStanzaCommentAt(items, 26) && isValidStanzaCommentAt(items, 27) &&
+             isValidStanzaCommentAt(items, 28) && isValidStanzaCommentAt(items, 29);
+    }
+
+    // Validate document ID length bounds
+    function isValidDocId(docId) {
+      return docId is string && docId.size() >= 1 && docId.size() <= 128;
+    }
+
+    // ===============================================================
+    // Domain Validators (Invoked on BOTH create and update)
+    // ===============================================================
+
+    function isValidSong(data) {
+      return hasRequiredFields([
+               'title',
+               'stylePrompt',
+               'styleNotes',
+               'lyrics',
+               'status',
+               'createdByEmail',
+               'createdByName',
+               'updatedByEmail',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             hasOnlyAllowedFields([
+               'title',
+               'stylePrompt',
+               'styleNotes',
+               'lyrics',
+               'excludeStyles',
+               'status',
+               'sunoUrl',
+               'notes',
+               'stanzaComments',
+               'createdByEmail',
+               'createdByName',
+               'updatedByEmail',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             isValidString(data, 'title', 1, 200) &&
+             isValidString(data, 'stylePrompt', 0, 1500) &&
+             isValidString(data, 'styleNotes', 0, 1500) &&
+             isValidString(data, 'lyrics', 0, 15000) &&
+             isValidOptionalString(data, 'excludeStyles', 0, 500) &&
+             data.status is string &&
+             data.status in ['borrador', 'en_suno', 'finalizada'] &&
+             isValidOptionalUrl(data, 'sunoUrl', 500) &&
+             isValidOptionalString(data, 'notes', 0, 5000) &&
+             (!('stanzaComments' in data) || isValidStanzaCommentsList(data.stanzaComments)) &&
+             isValidEmail(data.createdByEmail) &&
+             isValidString(data, 'createdByName', 0, 120) &&
+             data.updatedByEmail is string &&
+             data.updatedByEmail == request.auth.token.email &&
+             data.createdAt is timestamp &&
+             isTimestampNearNow(data.updatedAt);
+    }
+
+    function isValidSongCreate(data) {
+      return data.createdByEmail == request.auth.token.email &&
+             isTimestampNearNow(data.createdAt);
+    }
+
+    function isValidSongUpdate() {
+      return areImmutableFieldsUnchanged([
+        'createdByEmail',
+        'createdByName',
+        'createdAt'
+      ]);
+    }
+
+    function isValidCustomTag(data) {
+      return hasRequiredFields([
+               'labelEs',
+               'tagEn',
+               'descriptionEs',
+               'category',
+               'keywords',
+               'createdByEmail',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             hasOnlyAllowedFields([
+               'labelEs',
+               'tagEn',
+               'descriptionEs',
+               'category',
+               'keywords',
+               'createdByEmail',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             isValidString(data, 'labelEs', 1, 120) &&
+             isValidString(data, 'tagEn', 1, 600) &&
+             isValidString(data, 'descriptionEs', 0, 1000) &&
+             data.category is string &&
+             data.category in [
+               'estructura',
+               'pausas',
+               'instrumentos',
+               'voz',
+               'efectos',
+               'personalizada'
+             ] &&
+             isValidKeywordsList(data.keywords) &&
+             isValidEmail(data.createdByEmail) &&
+             data.createdAt is timestamp &&
+             isTimestampNearNow(data.updatedAt);
+    }
+
+    function isValidCustomTagCreate(data) {
+      return data.createdByEmail == request.auth.token.email &&
+             isTimestampNearNow(data.createdAt);
+    }
+
+    function isValidCustomTagUpdate() {
+      return areImmutableFieldsUnchanged([
+        'createdByEmail',
+        'createdAt'
+      ]);
+    }
+
+    // ===============================================================
+    // Default Deny — Protects all other paths/apps in `db-mcloud`
+    // ===============================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // dBdelAlma Namespace Rules
+    // ===============================================================
+
+    match /dBdelAlma/workspace {
+      // Namespace root document: readable by whitelisted family members;
+      // direct client writes are disabled.
+      allow read: if isAllowedFamilyMember();
+      allow write: if false;
+
+      // Collaborative family song workspace
+      match /songs/{songId} {
+        allow read: if isAllowedFamilyMember();
+        allow create: if isAllowedFamilyMember() &&
+                         isValidDocId(songId) &&
+                         isValidSong(request.resource.data) &&
+                         isValidSongCreate(request.resource.data);
+        allow update: if isAllowedFamilyMember() &&
+                         isValidSong(request.resource.data) &&
+                         isValidSongUpdate();
+        allow delete: if isAllowedFamilyMember();
+      }
+
+      // Collaborative custom Suno metatag library
+      match /customTags/{tagId} {
+        allow read: if isAllowedFamilyMember();
+        allow create: if isAllowedFamilyMember() &&
+                         isValidDocId(tagId) &&
+                         isValidCustomTag(request.resource.data) &&
+                         isValidCustomTagCreate(request.resource.data);
+        allow update: if isAllowedFamilyMember() &&
+                         isValidCustomTag(request.resource.data) &&
+                         isValidCustomTagUpdate();
+        allow delete: if isAllowedFamilyMember();
+      }
+    }
+  }
+}
