@@ -21,10 +21,99 @@
   ];
 
   const GOOGLE_FONT_SET = new Set(GOOGLE_FONTS.map((f) => f.family));
+  const BUILTIN_SAFE_FONTS = new Set([
+    ...GOOGLE_FONTS.map((f) => f.family.toLowerCase()),
+    'plus jakarta sans',
+    'jetbrains mono',
+    'sans-serif',
+    'serif',
+    'monospace',
+    'cursive',
+    'fantasy',
+    'system-ui',
+  ]);
+  const SCRIPT_HINT_RE = /(script|brush|vibes|hand|boli|callig|cursive|italic|lobster|pacifico|freestyle|lucida handwriting|mistral|edwardian|vivaldi|kunstler|french)/i;
+  const SERIF_HINT_RE = /(serif|garamond|playfair|cinzel|lora|georgia|times|cambria|palatino|baskerville|book|bodoni|didot)/i;
 
   // Almacenamiento compartido de fuentes de PC entre todos los selectores activos
   let cachedPcFonts = loadPcFontsFromStorage();
   const activePickers = new Set();
+  const fontAvailabilityCache = new Map();
+  let measureCtx = null;
+
+  function getMeasureContext() {
+    if (!measureCtx) {
+      const c = document.createElement('canvas');
+      measureCtx = c.getContext('2d');
+    }
+    return measureCtx;
+  }
+
+  /**
+   * Detecta de forma síncrona y sin permisos si una fuente local está realmente
+   * instalada en esta computadora comparando métricas en Canvas contra 3 bases.
+   */
+  function isFontAvailable(family) {
+    const clean = (family || '').replace(/["']/g, '').trim();
+    if (!clean) return true;
+    const lower = clean.toLowerCase();
+    if (BUILTIN_SAFE_FONTS.has(lower)) return true;
+
+    if (fontAvailabilityCache.has(lower)) {
+      return fontAvailabilityCache.get(lower);
+    }
+
+    try {
+      const ctx = getMeasureContext();
+      if (!ctx) return true;
+
+      const sample = 'mmmmmmmmmmlliWWWM0123456789ÁÉÍÓÚñdBdelAlma';
+      const bases = ['monospace', 'serif', 'sans-serif'];
+      let detected = false;
+
+      for (const base of bases) {
+        ctx.font = `72px ${base}`;
+        const baseMetrics = ctx.measureText(sample);
+        ctx.font = `72px "${clean}", ${base}`;
+        const testMetrics = ctx.measureText(sample);
+
+        const widthDiff = Math.abs(testMetrics.width - baseMetrics.width);
+        const heightBase =
+          (baseMetrics.actualBoundingBoxAscent || 0) + (baseMetrics.actualBoundingBoxDescent || 0);
+        const heightTest =
+          (testMetrics.actualBoundingBoxAscent || 0) + (testMetrics.actualBoundingBoxDescent || 0);
+        const heightDiff = Math.abs(heightTest - heightBase);
+
+        if (widthDiff > 0.35 || heightDiff > 0.35) {
+          detected = true;
+          break;
+        }
+      }
+
+      fontAvailabilityCache.set(lower, detected);
+      return detected;
+    } catch {
+      return true;
+    }
+  }
+
+  function getFallbackInfo(family) {
+    const clean = (family || '').replace(/["']/g, '').trim();
+    if (SCRIPT_HINT_RE.test(clean) || SERIF_HINT_RE.test(clean)) {
+      return {
+        label: 'Playfair Display / Montserrat',
+        stack: '"Playfair Display", "Montserrat", "Plus Jakarta Sans", serif',
+      };
+    }
+    return {
+      label: 'Montserrat / Playfair Display',
+      stack: '"Montserrat", "Playfair Display", "Plus Jakarta Sans", sans-serif',
+    };
+  }
+
+  function clearFontAvailabilityCache() {
+    fontAvailabilityCache.clear();
+  }
 
   function loadPcFontsFromStorage() {
     try {
@@ -55,8 +144,14 @@
 
   function buildFontStack(family) {
     const clean = (family || 'Montserrat').replace(/["']/g, '').trim();
-    if (!clean) return '"Montserrat", "Plus Jakarta Sans", sans-serif';
-    return `"${clean}", "Plus Jakarta Sans", sans-serif`;
+    const fallback = getFallbackInfo(clean);
+    if (!clean) return fallback.stack;
+    // Si la fuente local no existe en esta PC, la pila garantiza respaldo elegante inmediato
+    // con fuentes web (Montserrat / Playfair Display) sin dejar texto invisible.
+    if (!isFontAvailable(clean)) {
+      return `"${clean}", ${fallback.stack}`;
+    }
+    return `"${clean}", "Montserrat", "Playfair Display", "Plus Jakarta Sans", sans-serif`;
   }
 
   function preloadFont(family) {
@@ -94,6 +189,7 @@
 
     cachedPcFonts = sorted;
     savePcFontsToStorage(sorted);
+    clearFontAvailabilityCache();
     activePickers.forEach((picker) => picker.refreshList());
 
     return {
@@ -142,6 +238,11 @@
     triggerRow.appendChild(loadPcBtn);
     container.appendChild(triggerRow);
 
+    // Aviso discreto cuando un proyecto usa una fuente local que no está instalada en esta PC
+    const fallbackNotice = document.createElement('div');
+    fallbackNotice.className = 'wfp-fallback-notice hidden';
+    container.appendChild(fallbackNotice);
+
     // Panel desplegable con buscador + lista + respaldo manual
     const dropdown = document.createElement('div');
     dropdown.className = 'wfp-dropdown hidden';
@@ -163,8 +264,20 @@
     container.appendChild(dropdown);
 
     function updateTriggerDisplay() {
+      const available = isFontAvailable(selectedFont);
       currentNameEl.textContent = selectedFont;
       currentNameEl.style.fontFamily = buildFontStack(selectedFont);
+      triggerBtn.classList.toggle('is-fallback', !available);
+
+      if (!available) {
+        const fb = getFallbackInfo(selectedFont);
+        fallbackNotice.textContent = `ℹ La fuente local "${selectedFont}" no está instalada en esta PC; usando respaldo (${fb.label}).`;
+        fallbackNotice.classList.remove('hidden');
+      } else {
+        fallbackNotice.textContent = '';
+        fallbackNotice.classList.add('hidden');
+      }
+
       if (cachedPcFonts.length > 0) {
         loadPcBtn.innerHTML = `<span>🖥</span><span>PC (${cachedPcFonts.length})</span>`;
       } else {
@@ -339,9 +452,18 @@
     return api;
   }
 
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      clearFontAvailabilityCache();
+      activePickers.forEach((picker) => picker.refreshList());
+    });
+  }
+
   global.DBFontPicker = {
     GOOGLE_FONTS,
     buildFontStack,
+    isFontAvailable,
+    getFallbackInfo,
     preloadFont,
     loadLocalSystemFonts,
     createWordFontPicker,

@@ -1754,7 +1754,30 @@
       updateTrimUI();
     }
 
-    showAlert(`Proyecto "${record.name || state.songTitle}" cargado correctamente.`, 'success');
+    // Verificar si las tipografías del proyecto existen en esta computadora
+    const missingLocalFonts = [];
+    if (window.DBFontPicker && typeof window.DBFontPicker.isFontAvailable === 'function') {
+      if (state.titleFont && !window.DBFontPicker.isFontAvailable(state.titleFont)) {
+        missingLocalFonts.push(state.titleFont);
+      }
+      if (
+        state.channelFont &&
+        state.channelFont !== state.titleFont &&
+        !window.DBFontPicker.isFontAvailable(state.channelFont)
+      ) {
+        missingLocalFonts.push(state.channelFont);
+      }
+    }
+
+    if (missingLocalFonts.length > 0) {
+      const lista = missingLocalFonts.map((f) => `"${f}"`).join(', ');
+      showAlert(
+        `Proyecto "${record.name || state.songTitle}" cargado. Aviso: la fuente local ${lista} no está instalada en esta PC; se aplicó respaldo automático elegante (Montserrat / Playfair Display).`,
+        'info'
+      );
+    } else {
+      showAlert(`Proyecto "${record.name || state.songTitle}" cargado correctamente.`, 'success');
+    }
   }
 
   function renderProjectsModalList() {
@@ -1923,9 +1946,10 @@
 
       const bundle = {
         app: 'dBdelAlma-VideoStudio',
-        version: 1,
+        version: 2,
         exportedAt: new Date().toISOString(),
         name: (state.songTitle || '').trim() || 'Proyecto dB del Alma',
+        thumbnailDataUrl: captureCanvasThumbnail(),
         settings: collectSettingsSnapshot(),
         media: {
           audioFileName: state.audioFileName || '',

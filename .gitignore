@@ -1,6 +1,26 @@
-node_modules
-dist
+# Dependencias y compilación
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Variables de entorno y credenciales locales
 .env
 .env.local
+.env.*.local
+
+# Archivos del sistema operativo y logs
 .DS_Store
+Thumbs.db
+desktop.ini
 *.log
+
+# Archivos temporales o multimedia pesados de prueba dentro de modulo/
+# (la estructura fuente del módulo: index.html, styles.css y *.js siempre se mantiene en Git)
+modulo/tmp/
+modulo/temp/
+modulo/*.mp4
+modulo/*.webm
+modulo/*.mp3
+modulo/*.wav
+modulo/*.ogg
+modulo/*_proyecto.json

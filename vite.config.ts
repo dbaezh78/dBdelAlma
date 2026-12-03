@@ -25,14 +25,11 @@ function copyModuloPlugin() {
 }
 
 export default defineConfig({
-  // Ruta relativa para que el mismo build funcione en:
-  // - https://dbaezh78.github.io/dBdelAlma/
-  // - https://dba.laantillana.com/
-  // - http://localhost:5174/
+  // Ruta relativa para que el mismo build funcione en cualquier carpeta,
+  // servidor local (cualquier puerto), GitHub Pages o hosting estático (IIS).
   base: './',
   plugins: [react(), tailwindcss(), copyModuloPlugin()],
   server: {
-    port: 5173,
     open: false,
   },
 });

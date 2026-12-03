@@ -92,8 +92,26 @@
 
   async function dataUrlToBlob(dataUrl) {
     if (!dataUrl || typeof dataUrl !== 'string') return null;
-    const res = await fetch(dataUrl);
-    return res.blob();
+    const commaIdx = dataUrl.indexOf(',');
+    if (commaIdx === -1) return null;
+
+    const header = dataUrl.slice(0, commaIdx);
+    const payload = dataUrl.slice(commaIdx + 1);
+    const mimeMatch = header.match(/^data:([^;]+)(;base64)?/i);
+    const mimeType = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
+    const isBase64 = Boolean(mimeMatch && mimeMatch[2]);
+
+    if (isBase64) {
+      const binary = global.atob(payload);
+      const len = binary.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      return new Blob([bytes], { type: mimeType });
+    }
+
+    return new Blob([decodeURIComponent(payload)], { type: mimeType });
   }
 
   global.DBVideoProjects = {

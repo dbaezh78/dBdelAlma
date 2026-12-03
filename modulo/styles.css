@@ -1014,6 +1014,21 @@ input[type='range'] {
   border-color: var(--accent);
 }
 
+.wfp-trigger.is-fallback {
+  border-color: rgba(251, 191, 36, 0.55);
+}
+
+.wfp-fallback-notice {
+  margin-top: 5px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(245, 184, 65, 0.1);
+  border: 1px solid rgba(245, 184, 65, 0.28);
+  color: #fde68a;
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
 .wfp-current-name {
   white-space: nowrap;
   overflow: hidden;
