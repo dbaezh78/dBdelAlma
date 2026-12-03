@@ -2036,28 +2036,70 @@
 
   function loadScriptOnce(src) {
     return new Promise((resolve, reject) => {
-      if (document.querySelector(`script[src="${src}"]`)) {
-        resolve();
+      const existing = document.querySelector(`script[src="${src}"]`);
+      if (existing) {
+        if (existing.dataset.loaded === 'true') {
+          resolve();
+          return;
+        }
+        existing.addEventListener('load', () => resolve(), { once: true });
+        existing.addEventListener('error', () => reject(new Error(`No se pudo cargar ${src}`)), {
+          once: true,
+        });
         return;
       }
       const s = document.createElement('script');
       s.src = src;
       s.async = true;
-      s.onload = () => resolve();
-      s.onerror = () => reject(new Error(`No se pudo cargar ${src}`));
+      s.crossOrigin = 'anonymous';
+      s.onload = () => {
+        s.dataset.loaded = 'true';
+        resolve();
+      };
+      s.onerror = () => {
+        s.remove();
+        reject(new Error(`No se pudo cargar ${src}`));
+      };
       document.head.appendChild(s);
     });
   }
 
-  async function fetchToSameOriginBlobUrl(url, mimeType) {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`HTTP ${res.status} al descargar ${url}`);
-    const buf = await res.arrayBuffer();
-    return URL.createObjectURL(new Blob([buf], { type: mimeType }));
+  async function loadScriptFromCdns(urls) {
+    let lastErr = null;
+    for (const url of urls) {
+      try {
+        await loadScriptOnce(url);
+        return;
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    throw lastErr || new Error('No se pudo cargar el script de FFmpeg desde ningún CDN.');
+  }
+
+  async function fetchToSameOriginBlobUrl(urls, mimeType) {
+    const candidates = Array.isArray(urls) ? urls : [urls];
+    let lastErr = null;
+    for (const url of candidates) {
+      try {
+        const res = await fetch(url, { mode: 'cors' });
+        if (!res.ok) throw new Error(`HTTP ${res.status} al descargar ${url}`);
+        const buf = await res.arrayBuffer();
+        return URL.createObjectURL(new Blob([buf], { type: mimeType }));
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    throw lastErr || new Error(`No se pudo descargar recurso (${mimeType}) desde ningún CDN.`);
   }
 
   async function getReadyFFmpeg(onProgress, basePct, spanPct) {
-    await loadScriptOnce('https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/umd/ffmpeg.js');
+    // 100% compatible con GitHub Pages y hosting estático SIN SharedArrayBuffer ni cabeceras COOP/COEP:
+    // Usa @ffmpeg/core@0.12.6 single-thread (dist/esm) + worker 814.ffmpeg.js como Blob URLs del mismo origen.
+    await loadScriptFromCdns([
+      'https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/umd/ffmpeg.js',
+      'https://unpkg.com/@ffmpeg/ffmpeg@0.12.10/dist/umd/ffmpeg.js',
+    ]);
 
     const FFmpegNS = window.FFmpegWASM;
     if (!FFmpegNS || !FFmpegNS.FFmpeg) {
@@ -2066,17 +2108,44 @@
 
     if (!cachedFFmpeg) {
       const ffmpeg = new FFmpegNS.FFmpeg();
-      const ffmpegBase = 'https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/umd';
-      const coreBase = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/umd';
+      let classWorkerURL = null;
+      let coreURL = null;
+      let wasmURL = null;
 
-      // Descargar worker, core y wasm como Blob URLs del mismo origen para evitar bloqueos CORS en GitHub Pages / IIS
-      const [classWorkerURL, coreURL, wasmURL] = await Promise.all([
-        fetchToSameOriginBlobUrl(`${ffmpegBase}/814.ffmpeg.js`, 'text/javascript'),
-        fetchToSameOriginBlobUrl(`${coreBase}/ffmpeg-core.js`, 'text/javascript'),
-        fetchToSameOriginBlobUrl(`${coreBase}/ffmpeg-core.wasm`, 'application/wasm'),
-      ]);
+      try {
+        // Worker UMD autocontenido + núcleo single-thread ESM (requerido porque classWorkerURL usa Worker { type: 'module' })
+        [classWorkerURL, coreURL, wasmURL] = await Promise.all([
+          fetchToSameOriginBlobUrl(
+            [
+              'https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/umd/814.ffmpeg.js',
+              'https://unpkg.com/@ffmpeg/ffmpeg@0.12.10/dist/umd/814.ffmpeg.js',
+            ],
+            'text/javascript'
+          ),
+          fetchToSameOriginBlobUrl(
+            [
+              'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm/ffmpeg-core.js',
+              'https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm/ffmpeg-core.js',
+            ],
+            'text/javascript'
+          ),
+          fetchToSameOriginBlobUrl(
+            [
+              'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm/ffmpeg-core.wasm',
+              'https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm/ffmpeg-core.wasm',
+            ],
+            'application/wasm'
+          ),
+        ]);
 
-      await ffmpeg.load({ classWorkerURL, coreURL, wasmURL });
+        await ffmpeg.load({ classWorkerURL, coreURL, wasmURL });
+      } catch (err) {
+        if (classWorkerURL) URL.revokeObjectURL(classWorkerURL);
+        if (coreURL) URL.revokeObjectURL(coreURL);
+        if (wasmURL) URL.revokeObjectURL(wasmURL);
+        throw err;
+      }
+
       ffmpeg.on('progress', (ev) => {
         if (typeof currentFfmpegProgressHandler === 'function') {
           currentFfmpegProgressHandler(ev);
@@ -2122,7 +2191,7 @@
     await ffmpeg.deleteFile('input.mp4').catch(() => {});
     await ffmpeg.deleteFile('output.mp4').catch(() => {});
 
-    return new Blob([outData.buffer], { type: 'video/mp4' });
+    return new Blob([outData], { type: 'video/mp4' });
   }
 
   async function transcodeWebmToMp4WithFFmpeg(webmBlob, onProgress) {
@@ -2156,7 +2225,7 @@
     await ffmpeg.deleteFile('input.webm').catch(() => {});
     await ffmpeg.deleteFile('output.mp4').catch(() => {});
 
-    return new Blob([outData.buffer], { type: 'video/mp4' });
+    return new Blob([outData], { type: 'video/mp4' });
   }
 
   // =========================================================================

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ShieldAlert, LogOut, Music2, Sparkles, Lock } from 'lucide-react';
+import { ShieldAlert, LogOut, Music2, Sparkles, Lock, Film } from 'lucide-react';
 import { ALLOWED_EMAILS } from '../firebase';
 
 interface AuthGateProps {
@@ -122,6 +122,15 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 </svg>
                 Entrar con Google
               </button>
+
+              <a
+                href="./modulo/index.html"
+                className="w-full py-2.5 px-4 rounded-xl bg-sky-50 hover:bg-sky-100/80 border border-sky-200/90 text-sky-900 font-semibold text-xs transition flex items-center justify-center gap-2"
+                title="Abrir directamente el Generador de Videos Musicales y Visualizador de Audio (funciona 100% en tu navegador)"
+              >
+                <Film className="w-4 h-4 text-sky-700" />
+                <span>Abrir Generador de Videos Musicales</span>
+              </a>
 
               <div className="pt-3 border-t border-stone-100">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-1.5">
