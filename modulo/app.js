@@ -45,6 +45,51 @@
 
   const VISUALIZER_LABELS = window.DBVideoVisualizer.VISUALIZER_SHORT_MAP;
   const SCRIPT_FONTS = new Set(['Great Vibes', 'Dancing Script', 'Alex Brush', 'Pacifico']);
+  const ATTR_STORAGE_KEY = 'dbdelalma_mp4_attributes_v1';
+
+  const DEFAULT_ATTRIBUTES = {
+    artist: 'Carlos David Baez',
+    writers: 'dB del Alma',
+    album: '',
+    comment: 'dbaezh78@gmail.com',
+  };
+
+  function loadStoredAttributes() {
+    try {
+      const raw = window.localStorage.getItem(ATTR_STORAGE_KEY);
+      if (!raw) return { ...DEFAULT_ATTRIBUTES };
+      const parsed = JSON.parse(raw);
+      return {
+        artist:
+          typeof parsed.artist === 'string' ? parsed.artist : DEFAULT_ATTRIBUTES.artist,
+        writers:
+          typeof parsed.writers === 'string' ? parsed.writers : DEFAULT_ATTRIBUTES.writers,
+        album: typeof parsed.album === 'string' ? parsed.album : DEFAULT_ATTRIBUTES.album,
+        comment:
+          typeof parsed.comment === 'string' ? parsed.comment : DEFAULT_ATTRIBUTES.comment,
+      };
+    } catch {
+      return { ...DEFAULT_ATTRIBUTES };
+    }
+  }
+
+  function saveStoredAttributes(attrs) {
+    try {
+      window.localStorage.setItem(
+        ATTR_STORAGE_KEY,
+        JSON.stringify({
+          artist: attrs.artist,
+          writers: attrs.writers,
+          album: attrs.album,
+          comment: attrs.comment,
+        })
+      );
+    } catch {
+      // Ignorar si localStorage no está disponible
+    }
+  }
+
+  const initialAttrs = loadStoredAttributes();
 
   // =========================================================================
   // ESTADO GLOBAL DEL MÓDULO
@@ -76,6 +121,8 @@
 
     visualizerStyle: 'classic',
     waveScale: 100, // 50..200 (%)
+    wavePosY16x9: 10, // 0% (fondo) .. 100% (arriba) en 16:9
+    wavePosY9x16: 30, // 0% (fondo) .. 100% (arriba) en 9:16 (por defecto sobre zona segura Shorts)
     accentKey: 'gold',
 
     songTitle: 'Mi Canción del Alma',
@@ -97,6 +144,14 @@
     ctaStyle: 'classicCard',
     ctaLang: 'es',
     manualCtaTestStartSec: null,
+
+    // Atributos / Metadatos MP4 para Windows Explorer
+    attrTitle: 'Mi Canción del Alma',
+    attrTitleCustom: false,
+    attrArtist: initialAttrs.artist,
+    attrWriters: initialAttrs.writers,
+    attrAlbum: initialAttrs.album,
+    attrComment: initialAttrs.comment,
 
     // Reproducción y scrubber
     isPreviewing: false,
@@ -130,6 +185,7 @@
     encoderBadge: document.getElementById('encoderBadge'),
 
     btnSaveProject: document.getElementById('btnSaveProject'),
+    btnSaveAsNewProject: document.getElementById('btnSaveAsNewProject'),
     btnOpenProjects: document.getElementById('btnOpenProjects'),
     projectsCountBadge: document.getElementById('projectsCountBadge'),
     btnExportProject: document.getElementById('btnExportProject'),
@@ -174,6 +230,10 @@
     visualizerStylePicker: document.getElementById('visualizerStylePicker'),
     waveScaleSlider: document.getElementById('waveScaleSlider'),
     waveScaleVal: document.getElementById('waveScaleVal'),
+    wavePosYSlider: document.getElementById('wavePosYSlider'),
+    wavePosYVal: document.getElementById('wavePosYVal'),
+    wavePosYFormatTag: document.getElementById('wavePosYFormatTag'),
+    btnResetWavePosY: document.getElementById('btnResetWavePosY'),
     accentPicker: document.getElementById('accentPicker'),
 
     songTitleInput: document.getElementById('songTitleInput'),
@@ -199,6 +259,13 @@
     ctaStyleSelect: document.getElementById('ctaStyleSelect'),
     ctaLangSelect: document.getElementById('ctaLangSelect'),
     btnTestCta: document.getElementById('btnTestCta'),
+
+    attrTitleInput: document.getElementById('attrTitleInput'),
+    attrArtistInput: document.getElementById('attrArtistInput'),
+    attrWritersInput: document.getElementById('attrWritersInput'),
+    attrAlbumInput: document.getElementById('attrAlbumInput'),
+    attrYearInput: document.getElementById('attrYearInput'),
+    attrCommentInput: document.getElementById('attrCommentInput'),
 
     liveDot: document.getElementById('liveDot'),
     playbackStatusText: document.getElementById('playbackStatusText'),
@@ -360,6 +427,19 @@
     const labelQuality = state.quality === '1080' ? 'Full HD' : 'HD';
     els.formatBadge.textContent = `${state.format} • ${width}×${height} ${labelQuality}`;
     els.outputFilenameLabel.textContent = sanitizeFilename(state.songTitle, state.format);
+
+    // Sincronizar deslizador de Posición Vertical (Eje Y) independiente por formato
+    const activeWaveY = isVertical ? state.wavePosY9x16 : state.wavePosY16x9;
+    if (els.wavePosYSlider) {
+      els.wavePosYSlider.value = String(activeWaveY);
+      els.wavePosYVal.textContent = `${activeWaveY}%`;
+      els.wavePosYFormatTag.textContent = state.format;
+    }
+  }
+
+  function syncEffectDurationAvailability() {
+    els.introDuration.disabled = state.introEffect === 'none' || state.isExporting;
+    els.outroDuration.disabled = state.outroEffect === 'none' || state.isExporting;
   }
 
   function updateScrubberUI(currentSec, totalSec) {
@@ -517,6 +597,10 @@
         if (cleanName) {
           state.songTitle = cleanName;
           els.songTitleInput.value = cleanName;
+          if (!state.attrTitleCustom) {
+            state.attrTitle = cleanName;
+            if (els.attrTitleInput) els.attrTitleInput.value = cleanName;
+          }
           els.outputFilenameLabel.textContent = sanitizeFilename(state.songTitle, state.format);
         }
       }
@@ -633,8 +717,10 @@
     let hudOffsetY = 0;
 
     if ((isActiveAudio || state.previewOffsetSec > 0) && totalDurSec > 0) {
-      const introDur = Math.min(state.introDuration, totalDurSec * 0.45);
-      const outroDur = Math.min(state.outroDuration, totalDurSec * 0.45);
+      const introDur =
+        state.introEffect === 'none' ? 0 : Math.min(state.introDuration, totalDurSec * 0.45);
+      const outroDur =
+        state.outroEffect === 'none' ? 0 : Math.min(state.outroDuration, totalDurSec * 0.45);
 
       if (introDur > 0 && elapsedSec < introDur && isActiveAudio) {
         const p = easeOutCubic(elapsedSec / introDur);
@@ -756,11 +842,16 @@
     const vizWidth = isVertical ? W * 0.84 : W * 0.88;
     const vizX = (W - vizWidth) / 2;
 
-    // Altura controlada por el deslizador "Tamaño / Altura de las Ondas" (50%..200%)
+    // Altura controlada por "Tamaño / Altura de las Ondas" (50%..200%)
+    // y posición vertical independiente por formato "Posición Vertical (Eje Y)" (0% fondo .. 100% arriba)
     const waveFactor = (state.waveScale || 100) / 100;
     const baseVizH = isVertical ? H * 0.145 : H * 0.21;
     const vizMaxH = Math.min(isVertical ? H * 0.34 : H * 0.44, baseVizH * waveFactor);
-    const vizBaselineY = isVertical ? H * 0.745 : H * 0.895;
+
+    const posYPct = Math.max(0, Math.min(100, isVertical ? state.wavePosY9x16 : state.wavePosY16x9)) / 100;
+    const maxBaselineY = H * 0.96; // 0% = borde inferior / fondo
+    const minBaselineY = Math.min(maxBaselineY - 40, Math.max(vizMaxH + H * 0.05, H * 0.22)); // 100% = parte superior
+    const vizBaselineY = maxBaselineY - posYPct * (maxBaselineY - minBaselineY);
 
     visualizerEngine.draw(ctx, {
       style: state.visualizerStyle,
@@ -873,7 +964,7 @@
       enabled: state.ctaEnabled,
       elapsedSec,
       totalDurSec,
-      outroDuration: state.outroDuration,
+      outroDuration: state.outroEffect === 'none' ? 0 : state.outroDuration,
       isActiveAudio,
       isExporting,
       manualTestAgeSec,
@@ -1274,8 +1365,10 @@
     const analyser = createReactiveAnalyser(ac);
     const gainNode = ac.createGain();
     const now = ac.currentTime;
-    const introDur = Math.min(state.introDuration, totalDur * 0.4);
-    const outroDur = Math.min(state.outroDuration, totalDur * 0.4);
+    const introDur =
+      state.introEffect === 'none' ? 0 : Math.min(state.introDuration, totalDur * 0.4);
+    const outroDur =
+      state.outroEffect === 'none' ? 0 : Math.min(state.outroDuration, totalDur * 0.4);
 
     // Calcular ganancia inicial respetando si estamos en medio del Intro o del Outro
     const initialGain =
@@ -1399,6 +1492,8 @@
       kenBurns: state.kenBurns,
       visualizerStyle: state.visualizerStyle,
       waveScale: state.waveScale,
+      wavePosY16x9: state.wavePosY16x9,
+      wavePosY9x16: state.wavePosY9x16,
       accentKey: state.accentKey,
       songTitle: state.songTitle,
       titleFont: state.titleFont,
@@ -1414,6 +1509,12 @@
       ctaEnabled: state.ctaEnabled,
       ctaStyle: state.ctaStyle,
       ctaLang: state.ctaLang,
+      attrTitle: state.attrTitle,
+      attrTitleCustom: state.attrTitleCustom,
+      attrArtist: state.attrArtist,
+      attrWriters: state.attrWriters,
+      attrAlbum: state.attrAlbum,
+      attrComment: state.attrComment,
     };
   }
 
@@ -1426,15 +1527,39 @@
     }
   }
 
-  async function handleSaveProjectToIndexedDB() {
+  function normalizeProjectName(name) {
+    return (name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  }
+
+  async function handleSaveProjectToIndexedDB(forceNew = false) {
     try {
       showAlert('Guardando proyecto completo en tu navegador...', 'info');
       const now = Date.now();
-      const id = state.currentProjectId || `proj_${now}_${Math.random().toString(36).slice(2, 7)}`;
+      const cleanName =
+        (state.songTitle || '').trim().replace(/\s+/g, ' ') || 'Proyecto sin título';
+      const normalizedTarget = normalizeProjectName(cleanName);
+
+      const existingProjects = await window.DBVideoProjects.listProjects();
+      let targetId = null;
+      let wasUpdated = false;
+
+      if (!forceNew) {
+        const matched = existingProjects.find(
+          (p) => normalizeProjectName(p.name) === normalizedTarget
+        );
+        if (matched) {
+          targetId = matched.id;
+          wasUpdated = true;
+        }
+      }
+
+      if (!targetId) {
+        targetId = `proj_${now}_${Math.random().toString(36).slice(2, 7)}`;
+      }
 
       const record = {
-        id,
-        name: (state.songTitle || '').trim() || 'Proyecto sin título',
+        id: targetId,
+        name: cleanName,
         updatedAt: now,
         thumbnailDataUrl: captureCanvasThumbnail(),
         settings: collectSettingsSnapshot(),
@@ -1447,12 +1572,25 @@
       };
 
       await window.DBVideoProjects.saveProject(record);
-      state.currentProjectId = id;
+      state.currentProjectId = targetId;
       await refreshProjectsCount();
-      showAlert(
-        `¡Proyecto "${record.name}" guardado con éxito! Incluye configuración, audio, imagen y logotipo.`,
-        'success'
-      );
+
+      if (forceNew) {
+        showAlert(
+          `¡Copia independiente "${cleanName}" guardada como nuevo proyecto!`,
+          'success'
+        );
+      } else if (wasUpdated) {
+        showAlert(
+          `¡Proyecto "${cleanName}" actualizado con tus últimos cambios!`,
+          'success'
+        );
+      } else {
+        showAlert(
+          `¡Nuevo proyecto "${cleanName}" guardado en Mis Proyectos! (Los proyectos anteriores se conservan intactos).`,
+          'success'
+        );
+      }
     } catch (err) {
       console.error('Error guardando proyecto:', err);
       showAlert(
@@ -1478,6 +1616,8 @@
 
     state.visualizerStyle = VISUALIZER_LABELS[s.visualizerStyle] ? s.visualizerStyle : 'classic';
     state.waveScale = Number(s.waveScale) || 100;
+    state.wavePosY16x9 = typeof s.wavePosY16x9 === 'number' ? Math.max(0, Math.min(100, s.wavePosY16x9)) : 10;
+    state.wavePosY9x16 = typeof s.wavePosY9x16 === 'number' ? Math.max(0, Math.min(100, s.wavePosY9x16)) : 30;
     state.accentKey = ACCENTS[s.accentKey] ? s.accentKey : 'gold';
 
     state.songTitle = typeof s.songTitle === 'string' ? s.songTitle : 'Mi Canción del Alma';
@@ -1498,6 +1638,14 @@
     state.ctaEnabled = s.ctaEnabled !== false;
     state.ctaStyle = s.ctaStyle || 'classicCard';
     state.ctaLang = s.ctaLang === 'en' ? 'en' : 'es';
+
+    state.attrTitleCustom = Boolean(s.attrTitleCustom);
+    state.attrTitle =
+      typeof s.attrTitle === 'string' && s.attrTitle.trim() ? s.attrTitle : state.songTitle;
+    if (typeof s.attrArtist === 'string') state.attrArtist = s.attrArtist;
+    if (typeof s.attrWriters === 'string') state.attrWriters = s.attrWriters;
+    if (typeof s.attrAlbum === 'string') state.attrAlbum = s.attrAlbum;
+    if (typeof s.attrComment === 'string') state.attrComment = s.attrComment;
 
     // Sincronizar todos los controles del DOM
     els.btnFormat16x9.classList.toggle('active', state.format === '16:9');
@@ -1536,10 +1684,13 @@
     els.introDuration.value = String(state.introDuration);
     els.outroEffect.value = state.outroEffect;
     els.outroDuration.value = String(state.outroDuration);
+    syncEffectDurationAvailability();
 
     els.ctaEnabledToggle.checked = state.ctaEnabled;
     els.ctaStyleSelect.value = state.ctaStyle;
     els.ctaLangSelect.value = state.ctaLang;
+
+    syncAttributesInputsFromState();
 
     preloadFont(state.titleFont);
     preloadFont(state.channelFont);
@@ -1843,9 +1994,45 @@
   }
 
   // =========================================================================
-  // CONVERSIÓN AUTOMÁTICA A MP4 CON FFMPEG.WASM (FALLBACK)
+  // MOTOR FFMPEG.WASM (ESCRITURA DE METADATOS MP4 PARA WINDOWS + FALLBACK WEBM->MP4)
   // =========================================================================
   let cachedFFmpeg = null;
+  let currentFfmpegProgressHandler = null;
+
+  function syncAttributesInputsFromState() {
+    if (els.attrTitleInput) els.attrTitleInput.value = state.attrTitle;
+    if (els.attrArtistInput) els.attrArtistInput.value = state.attrArtist;
+    if (els.attrWritersInput) els.attrWritersInput.value = state.attrWriters;
+    if (els.attrAlbumInput) els.attrAlbumInput.value = state.attrAlbum;
+    if (els.attrYearInput) els.attrYearInput.value = new Date().getFullYear().toString();
+    if (els.attrCommentInput) els.attrCommentInput.value = state.attrComment;
+  }
+
+  function buildFfmpegMetadataArgs() {
+    const renderYear = new Date().getFullYear().toString();
+    if (els.attrYearInput) els.attrYearInput.value = renderYear;
+
+    const titleVal = (state.attrTitle || state.songTitle || '').trim();
+    const artistVal = (state.attrArtist || '').trim();
+    const writersVal = (state.attrWriters || '').trim();
+    const albumVal = (state.attrAlbum || '').trim();
+    const commentVal = (state.attrComment || '').trim();
+
+    const args = [];
+    if (titleVal) args.push('-metadata', `title=${titleVal}`);
+    if (artistVal) args.push('-metadata', `artist=${artistVal}`);
+    if (writersVal) {
+      args.push('-metadata', `composer=${writersVal}`);
+      args.push('-metadata', `writer=${writersVal}`);
+    }
+    args.push('-metadata', `date=${renderYear}`);
+    if (commentVal) args.push('-metadata', `comment=${commentVal}`);
+    // Solo incluir album si no está vacío para que quede limpio en Windows Explorer
+    if (albumVal) {
+      args.push('-metadata', `album=${albumVal}`);
+    }
+    return args;
+  }
 
   function loadScriptOnce(src) {
     return new Promise((resolve, reject) => {
@@ -1862,8 +2049,14 @@
     });
   }
 
-  async function transcodeWebmToMp4WithFFmpeg(webmBlob, onProgress) {
-    onProgress(76, 'Cargando motor FFmpeg.wasm para convertir a MP4...');
+  async function fetchToSameOriginBlobUrl(url, mimeType) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status} al descargar ${url}`);
+    const buf = await res.arrayBuffer();
+    return URL.createObjectURL(new Blob([buf], { type: mimeType }));
+  }
+
+  async function getReadyFFmpeg(onProgress, basePct, spanPct) {
     await loadScriptOnce('https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/umd/ffmpeg.js');
 
     const FFmpegNS = window.FFmpegWASM;
@@ -1873,23 +2066,75 @@
 
     if (!cachedFFmpeg) {
       const ffmpeg = new FFmpegNS.FFmpeg();
-      ffmpeg.on('progress', ({ progress }) => {
-        const pct = Math.min(99, Math.round(78 + (progress || 0) * 21));
-        onProgress(pct, `Convirtiendo a MP4 (H.264 / AAC)... ${pct}%`);
-      });
-
+      const ffmpegBase = 'https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/umd';
       const coreBase = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/umd';
-      await ffmpeg.load({
-        coreURL: `${coreBase}/ffmpeg-core.js`,
-        wasmURL: `${coreBase}/ffmpeg-core.wasm`,
+
+      // Descargar worker, core y wasm como Blob URLs del mismo origen para evitar bloqueos CORS en GitHub Pages / IIS
+      const [classWorkerURL, coreURL, wasmURL] = await Promise.all([
+        fetchToSameOriginBlobUrl(`${ffmpegBase}/814.ffmpeg.js`, 'text/javascript'),
+        fetchToSameOriginBlobUrl(`${coreBase}/ffmpeg-core.js`, 'text/javascript'),
+        fetchToSameOriginBlobUrl(`${coreBase}/ffmpeg-core.wasm`, 'application/wasm'),
+      ]);
+
+      await ffmpeg.load({ classWorkerURL, coreURL, wasmURL });
+      ffmpeg.on('progress', (ev) => {
+        if (typeof currentFfmpegProgressHandler === 'function') {
+          currentFfmpegProgressHandler(ev);
+        }
       });
       cachedFFmpeg = ffmpeg;
     }
 
-    onProgress(80, 'Transcodificando video y audio sincronizados a .MP4...');
+    currentFfmpegProgressHandler = ({ progress }) => {
+      const pct = Math.min(99, Math.round(basePct + (progress || 0) * spanPct));
+      onProgress(pct, `Escribiendo metadatos y finalizando .MP4... ${pct}%`);
+    };
+
+    return cachedFFmpeg;
+  }
+
+  /**
+   * Inyecta los metadatos MP4/QuickTime (Título, Artista, Writers, Año, Comentarios y Álbum opcional)
+   * usando stream copy (-c copy, sin pérdida de calidad y en ~1 segundo).
+   */
+  async function applyMp4MetadataWithFFmpeg(mp4Blob, onProgress) {
+    onProgress(90, 'Cargando FFmpeg.wasm para grabar Atributos MP4...');
+    const ffmpeg = await getReadyFFmpeg(onProgress, 92, 7);
+
+    onProgress(94, 'Incrustando atributos (Título, Artista, Writers, Año, Contacto)...');
+    const inputBytes = new Uint8Array(await mp4Blob.arrayBuffer());
+    const metaArgs = buildFfmpegMetadataArgs();
+
+    await ffmpeg.writeFile('input.mp4', inputBytes);
+    await ffmpeg.exec([
+      '-i',
+      'input.mp4',
+      '-map',
+      '0',
+      '-c',
+      'copy',
+      '-movflags',
+      '+faststart+use_metadata_tags',
+      ...metaArgs,
+      'output.mp4',
+    ]);
+    const outData = await ffmpeg.readFile('output.mp4');
+    await ffmpeg.deleteFile('input.mp4').catch(() => {});
+    await ffmpeg.deleteFile('output.mp4').catch(() => {});
+
+    return new Blob([outData.buffer], { type: 'video/mp4' });
+  }
+
+  async function transcodeWebmToMp4WithFFmpeg(webmBlob, onProgress) {
+    onProgress(76, 'Cargando motor FFmpeg.wasm para convertir a MP4 y grabar Atributos...');
+    const ffmpeg = await getReadyFFmpeg(onProgress, 78, 21);
+
+    onProgress(80, 'Transcodificando video, audio y atributos a .MP4...');
     const inputBytes = new Uint8Array(await webmBlob.arrayBuffer());
-    await cachedFFmpeg.writeFile('input.webm', inputBytes);
-    await cachedFFmpeg.exec([
+    const metaArgs = buildFfmpegMetadataArgs();
+
+    await ffmpeg.writeFile('input.webm', inputBytes);
+    await ffmpeg.exec([
       '-i',
       'input.webm',
       '-c:v',
@@ -1903,12 +2148,13 @@
       '-b:a',
       '192k',
       '-movflags',
-      '+faststart',
+      '+faststart+use_metadata_tags',
+      ...metaArgs,
       'output.mp4',
     ]);
-    const outData = await cachedFFmpeg.readFile('output.mp4');
-    await cachedFFmpeg.deleteFile('input.webm').catch(() => {});
-    await cachedFFmpeg.deleteFile('output.mp4').catch(() => {});
+    const outData = await ffmpeg.readFile('output.mp4');
+    await ffmpeg.deleteFile('input.webm').catch(() => {});
+    await ffmpeg.deleteFile('output.mp4').catch(() => {});
 
     return new Blob([outData.buffer], { type: 'video/mp4' });
   }
@@ -1948,6 +2194,7 @@
     els.previewScrubber.disabled = disabled || !state.audioBuffer;
     els.btnSkipBack.disabled = disabled || !state.audioBuffer;
     els.btnSkipForward.disabled = disabled || !state.audioBuffer;
+    syncEffectDurationAvailability();
   }
 
   function triggerBlobDownload(blob, filename) {
@@ -2049,13 +2296,22 @@
       renderFrame(0, duration, true);
 
       const startAt = exportAudioCtx.currentTime + 0.05;
-      const introDur = Math.min(state.introDuration, duration * 0.4);
-      const outroDur = Math.min(state.outroDuration, duration * 0.4);
+      const introDur =
+        state.introEffect === 'none' ? 0 : Math.min(state.introDuration, duration * 0.4);
+      const outroDur =
+        state.outroEffect === 'none' ? 0 : Math.min(state.outroDuration, duration * 0.4);
 
-      gainNode.gain.setValueAtTime(0.001, startAt);
-      gainNode.gain.linearRampToValueAtTime(1, startAt + Math.max(0.05, introDur * 0.65));
-      gainNode.gain.setValueAtTime(1, startAt + Math.max(0.1, duration - outroDur));
-      gainNode.gain.linearRampToValueAtTime(0.001, startAt + duration);
+      if (introDur > 0) {
+        gainNode.gain.setValueAtTime(0.001, startAt);
+        gainNode.gain.linearRampToValueAtTime(1, startAt + Math.max(0.05, introDur * 0.65));
+      } else {
+        gainNode.gain.setValueAtTime(1, startAt);
+      }
+
+      if (outroDur > 0) {
+        gainNode.gain.setValueAtTime(1, startAt + Math.max(0.1, duration - outroDur));
+        gainNode.gain.linearRampToValueAtTime(0.001, startAt + duration);
+      }
 
       recorder.start(250);
       source.start(startAt, state.trimStart, duration);
@@ -2094,7 +2350,7 @@
 
           updateScrubberUI(clampedElapsed, duration);
           const ratio = Math.min(1, clampedElapsed / duration);
-          const maxCapturePct = isNativeMp4 ? 98 : 74;
+          const maxCapturePct = isNativeMp4 ? 88 : 74;
           const pct = Math.round(ratio * maxCapturePct);
           setExportProgress(
             pct,
@@ -2123,12 +2379,24 @@
 
       const rawBlob = new Blob(chunks, { type: chosenMime });
       let finalMp4Blob = rawBlob;
+      let metadataEmbedded = false;
 
-      if (!isNativeMp4) {
+      if (isNativeMp4) {
+        try {
+          finalMp4Blob = await applyMp4MetadataWithFFmpeg(rawBlob, (pct, msg) => {
+            setExportProgress(pct, msg);
+          });
+          metadataEmbedded = true;
+        } catch (metaErr) {
+          console.warn('No se pudieron incrustar metadatos con FFmpeg.wasm, se descarga MP4 nativo:', metaErr);
+          finalMp4Blob = rawBlob;
+        }
+      } else {
         try {
           finalMp4Blob = await transcodeWebmToMp4WithFFmpeg(rawBlob, (pct, msg) => {
             setExportProgress(pct, msg);
           });
+          metadataEmbedded = true;
         } catch (ffErr) {
           console.error('Error FFmpeg.wasm:', ffErr);
           const fallbackName = filename.replace(/\.mp4$/i, '.webm');
@@ -2144,10 +2412,15 @@
       setExportProgress(100, `¡Listo! Descargando ${filename}...`);
       triggerBlobDownload(finalMp4Blob, filename);
       showAlert(
-        `¡Video exportado con éxito! Se descargó "${filename}" (${(
-          finalMp4Blob.size /
-          (1024 * 1024)
-        ).toFixed(1)} MB) listo para subir a YouTube.`,
+        metadataEmbedded
+          ? `¡Video exportado con atributos MP4 incrustados! Se descargó "${filename}" (${(
+              finalMp4Blob.size /
+              (1024 * 1024)
+            ).toFixed(1)} MB) listo para YouTube y Windows.`
+          : `¡Video exportado! Se descargó "${filename}" (${(
+              finalMp4Blob.size /
+              (1024 * 1024)
+            ).toFixed(1)} MB). (No hubo conexión para incrustar metadatos con FFmpeg.wasm).`,
         'success'
       );
     } catch (err) {
@@ -2185,8 +2458,9 @@
   // CONEXIÓN DE EVENTOS DE LA INTERFAZ
   // =========================================================================
   function bindEvents() {
-    // Proyectos Guardados (IndexedDB + JSON)
-    els.btnSaveProject.addEventListener('click', handleSaveProjectToIndexedDB);
+    // Proyectos Guardados (IndexedDB inteligente + Guardar como Nuevo + JSON)
+    els.btnSaveProject.addEventListener('click', () => handleSaveProjectToIndexedDB(false));
+    els.btnSaveAsNewProject.addEventListener('click', () => handleSaveProjectToIndexedDB(true));
     els.btnOpenProjects.addEventListener('click', openProjectsModal);
     els.btnCloseProjectsModal.addEventListener('click', () => {
       els.projectsModal.classList.add('hidden');
@@ -2326,6 +2600,27 @@
       els.waveScaleVal.textContent = `${state.waveScale}%`;
     });
 
+    els.wavePosYSlider.addEventListener('input', () => {
+      const val = Number(els.wavePosYSlider.value);
+      if (state.format === '9:16') {
+        state.wavePosY9x16 = val;
+      } else {
+        state.wavePosY16x9 = val;
+      }
+      els.wavePosYVal.textContent = `${val}%`;
+    });
+
+    els.btnResetWavePosY.addEventListener('click', () => {
+      const defaultVal = state.format === '9:16' ? 30 : 10;
+      if (state.format === '9:16') {
+        state.wavePosY9x16 = defaultVal;
+      } else {
+        state.wavePosY16x9 = defaultVal;
+      }
+      els.wavePosYSlider.value = String(defaultVal);
+      els.wavePosYVal.textContent = `${defaultVal}%`;
+    });
+
     els.accentPicker.querySelectorAll('.accent-swatch').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.accentKey = btn.dataset.accent;
@@ -2357,6 +2652,10 @@
 
     els.songTitleInput.addEventListener('input', () => {
       state.songTitle = els.songTitleInput.value;
+      if (!state.attrTitleCustom) {
+        state.attrTitle = state.songTitle;
+        if (els.attrTitleInput) els.attrTitleInput.value = state.attrTitle;
+      }
       els.outputFilenameLabel.textContent = sanitizeFilename(state.songTitle, state.format);
     });
 
@@ -2404,12 +2703,14 @@
     // Efectos Intro / Outro
     els.introEffect.addEventListener('change', () => {
       state.introEffect = els.introEffect.value;
+      syncEffectDurationAvailability();
     });
     els.introDuration.addEventListener('change', () => {
       state.introDuration = Number(els.introDuration.value) || 2;
     });
     els.outroEffect.addEventListener('change', () => {
       state.outroEffect = els.outroEffect.value;
+      syncEffectDurationAvailability();
     });
     els.outroDuration.addEventListener('change', () => {
       state.outroDuration = Number(els.outroDuration.value) || 3;
@@ -2438,6 +2739,42 @@
         els.ctaEnabledToggle.checked = true;
       }
       state.manualCtaTestStartSec = performance.now() / 1000;
+    });
+
+    // Atributos / Metadatos MP4 (con persistencia en localStorage)
+    const persistAttrs = () =>
+      saveStoredAttributes({
+        artist: state.attrArtist,
+        writers: state.attrWriters,
+        album: state.attrAlbum,
+        comment: state.attrComment,
+      });
+
+    els.attrTitleInput.addEventListener('input', () => {
+      state.attrTitle = els.attrTitleInput.value;
+      // Si el usuario vuelve a igualar o vaciar el título, retoma sincronización automática
+      state.attrTitleCustom =
+        state.attrTitle.trim() !== '' && state.attrTitle !== state.songTitle;
+    });
+
+    els.attrArtistInput.addEventListener('input', () => {
+      state.attrArtist = els.attrArtistInput.value;
+      persistAttrs();
+    });
+
+    els.attrWritersInput.addEventListener('input', () => {
+      state.attrWriters = els.attrWritersInput.value;
+      persistAttrs();
+    });
+
+    els.attrAlbumInput.addEventListener('input', () => {
+      state.attrAlbum = els.attrAlbumInput.value;
+      persistAttrs();
+    });
+
+    els.attrCommentInput.addEventListener('input', () => {
+      state.attrComment = els.attrCommentInput.value;
+      persistAttrs();
     });
 
     // Scrubber interactivo + botones -5s y +5s
@@ -2651,7 +2988,9 @@
   // =========================================================================
   updateEncoderBadge();
   updateCanvasResolutionAndUI();
+  syncAttributesInputsFromState();
   bindEvents();
+  syncEffectDurationAvailability();
   refreshProjectsCount();
   startRenderLoop();
 })();

@@ -41,9 +41,13 @@
 
       <!-- Barra de Proyectos Guardados (IndexedDB + .JSON) -->
       <div class="projects-toolbar">
-        <button type="button" id="btnSaveProject" class="proj-btn accent" title="Guardar este proyecto completo en el navegador (IndexedDB)">
+        <button type="button" id="btnSaveProject" class="proj-btn accent" title="Guardar proyecto (actualiza si tiene el mismo nombre o crea uno nuevo si cambia el nombre)">
           <span>💾</span>
-          <span>Guardar Proyecto</span>
+          <span>Guardar</span>
+        </button>
+        <button type="button" id="btnSaveAsNewProject" class="proj-btn" title="Guardar como Nuevo (crea una copia independiente manteniendo el mismo nombre base)">
+          <span>📑</span>
+          <span class="hide-md">Guardar como Nuevo</span>
         </button>
         <button type="button" id="btnOpenProjects" class="proj-btn" title="Ver, cargar o eliminar tus proyectos guardados">
           <span>📂</span>
@@ -235,6 +239,22 @@
             <input type="range" id="waveScaleSlider" min="50" max="200" step="5" value="100" />
           </div>
 
+          <div class="slider-item mt-sm">
+            <div class="slider-head">
+              <label for="wavePosYSlider">
+                Posición Vertical de las Ondas (Eje Y)
+                <span id="wavePosYFormatTag" class="mono-hint">16:9</span>
+              </label>
+              <div style="display: flex; align-items: center; gap: 6px;">
+                <span id="wavePosYVal" class="mono-hint">10%</span>
+                <button type="button" id="btnResetWavePosY" class="text-btn" title="Restablecer posición vertical por defecto de este formato">
+                  Centro base
+                </button>
+              </div>
+            </div>
+            <input type="range" id="wavePosYSlider" min="0" max="100" step="1" value="10" />
+          </div>
+
           <div class="field mt-sm">
             <label>Color de acento (ondas y brillo)</label>
             <div class="accent-grid" id="accentPicker">
@@ -374,6 +394,7 @@
             <div class="field">
               <label for="introEffect">Entrada (Intro)</label>
               <select id="introEffect">
+                <option value="none">Ninguno</option>
                 <option value="fade" selected>Fade In desde negro</option>
                 <option value="zoom">Zoom suave</option>
                 <option value="slide">Deslizamiento</option>
@@ -395,6 +416,7 @@
             <div class="field">
               <label for="outroEffect">Salida (Outro)</label>
               <select id="outroEffect">
+                <option value="none">Ninguno</option>
                 <option value="fade" selected>Fade Out a negro</option>
                 <option value="dissolve">Desvanecimiento progresivo</option>
                 <option value="zoomOut">Zoom hacia afuera</option>
@@ -448,6 +470,80 @@
           <button type="button" id="btnTestCta" class="chip-btn mt-sm" style="width: 100%; padding: 9px 10px;">
             ▶ Probar Animación Ahora
           </button>
+        </section>
+
+        <!-- 8. Atributos (Metadatos MP4 para Windows Explorer) -->
+        <section class="card">
+          <div class="card-header">
+            <span class="step-badge">8</span>
+            <h2>Atributos (Propiedades del MP4)</h2>
+          </div>
+
+          <div class="field">
+            <label for="attrTitleInput">Título (Title)</label>
+            <input
+              type="text"
+              id="attrTitleInput"
+              placeholder="Se sincroniza con el Nombre de la Canción"
+              value="Mi Canción del Alma"
+              maxlength="120"
+            />
+          </div>
+
+          <div class="field mt-sm">
+            <label for="attrArtistInput">Artista / Autor (Contributing artists)</label>
+            <input
+              type="text"
+              id="attrArtistInput"
+              placeholder="Carlos David Baez"
+              value="Carlos David Baez"
+              maxlength="120"
+            />
+          </div>
+
+          <div class="field mt-sm">
+            <label for="attrWritersInput">Writers / Escritores (Composer)</label>
+            <input
+              type="text"
+              id="attrWritersInput"
+              placeholder="dB del Alma"
+              value="dB del Alma"
+              maxlength="120"
+            />
+          </div>
+
+          <div class="two-cols mt-sm">
+            <div class="field">
+              <label for="attrAlbumInput">Álbum (Opcional)</label>
+              <input
+                type="text"
+                id="attrAlbumInput"
+                placeholder="Vacío por defecto"
+                value=""
+                maxlength="120"
+              />
+            </div>
+            <div class="field">
+              <label for="attrYearInput">Año (Auto al renderizar)</label>
+              <input
+                type="text"
+                id="attrYearInput"
+                readonly
+                title="Se rellena automáticamente con el año actual del sistema al renderizar el MP4"
+              />
+            </div>
+          </div>
+
+          <div class="field mt-sm">
+            <label for="attrCommentInput">Contacto / Comentarios (Comments)</label>
+            <input
+              type="text"
+              id="attrCommentInput"
+              placeholder="dbaezh78@gmail.com"
+              value="dbaezh78@gmail.com"
+              maxlength="200"
+            />
+          </div>
         </section>
       </aside>
 
