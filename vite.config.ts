@@ -1,4 +1,4 @@
-import { cpSync, existsSync } from 'node:fs';
+import { cpSync, existsSync, rmSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
@@ -17,8 +17,14 @@ function copyModuloPlugin() {
     closeBundle() {
       const srcDir = resolve(rootDir, 'modulo');
       const destDir = resolve(rootDir, 'dist', 'modulo');
+      if (existsSync(destDir)) {
+        rmSync(destDir, { recursive: true, force: true });
+      }
       if (existsSync(srcDir)) {
-        cpSync(srcDir, destDir, { recursive: true });
+        cpSync(srcDir, destDir, {
+          recursive: true,
+          filter: (src) => !src.endsWith('.d.ts'),
+        });
       }
     },
   };
