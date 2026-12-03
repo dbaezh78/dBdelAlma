@@ -1270,6 +1270,126 @@ input[type='range'] {
   font-size: 10px;
 }
 
+.project-source-badge {
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.project-source-badge.cloud {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.32);
+}
+
+.project-source-badge.local {
+  background: rgba(255, 255, 255, 0.08);
+  color: #d6d3d1;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+/* ============ FIREBASE CLOUD AUTH & SYNC UI ============ */
+.cloud-auth-box {
+  display: inline-flex;
+  align-items: center;
+}
+
+.cloud-signin-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  background: rgba(56, 189, 248, 0.14);
+  color: #bae6fd;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.cloud-signin-btn:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.26);
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+
+.cloud-signin-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.cloud-user-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  background: rgba(16, 185, 129, 0.12);
+  font-size: 11px;
+  color: #d1fae5;
+  max-width: 230px;
+}
+
+.cloud-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.9);
+  flex-shrink: 0;
+}
+
+.cloud-avatar {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  flex-shrink: 0;
+}
+
+.cloud-user-label {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 115px;
+}
+
+.cloud-signout-btn {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e7e5e4;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.cloud-signout-btn:hover {
+  background: rgba(239, 68, 68, 0.25);
+  border-color: rgba(248, 113, 113, 0.5);
+  color: #fecaca;
+}
+
+.cloud-sync-panel {
+  border-color: rgba(56, 189, 248, 0.35);
+  background: rgba(14, 165, 233, 0.08);
+}
+
+.progress-fill.cloud-fill {
+  background: linear-gradient(90deg, #0ea5e9, #38bdf8, #bae6fd);
+}
+
 .project-actions {
   margin-top: auto;
   padding-top: 6px;
@@ -1324,8 +1444,8 @@ input[type='range'] {
 }
 
 /* Responsive */
-@media (max-width: 1180px) {
-  .topbar-right {
+@media (max-width: 1280px) {
+  .topbar-right .status-pill {
     display: none;
   }
 }

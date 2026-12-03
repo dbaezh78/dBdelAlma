@@ -1,0 +1,53 @@
+rules_version = '2';
+
+// Reglas de Firebase Storage para dBdelAlma (proyecto db-mcloud)
+// Copia y publica estas reglas en Firebase Console -> Storage -> Rules
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isAllowedFamilyMember() {
+      return request.auth != null &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email in [
+               'dbaezh78@gmail.com',
+               'jdbaezh@gmail.com',
+               'djbaez.bd@gmail.com'
+             ];
+    }
+
+    // Archivos multimedia de proyectos de video organizados por usuario y proyecto:
+    // video_projects/{uid}/{projectId}/audio.{ext}
+    // video_projects/{uid}/{projectId}/background.{ext}
+    // video_projects/{uid}/{projectId}/logo.{ext}
+    match /video_projects/{uid}/{projectId}/{fileName} {
+      allow read: if isAllowedFamilyMember() && request.auth.uid == uid;
+
+      allow write: if isAllowedFamilyMember() &&
+                   request.auth.uid == uid &&
+                   fileName.matches('^(audio|background|logo)\\.[a-zA-Z0-9]{1,8}$') &&
+                   (
+                     // Eliminación permitida para el propietario
+                     request.resource == null ||
+                     // Subida de audio (hasta 80 MB)
+                     (
+                       fileName.matches('^audio\\..+') &&
+                       request.resource.size <= 80 * 1024 * 1024 &&
+                       (
+                         request.resource.contentType.matches('^audio/.*') ||
+                         request.resource.contentType == 'application/octet-stream'
+                       )
+                     ) ||
+                     // Subida de imagen de fondo o logotipo (hasta 25 MB)
+                     (
+                       fileName.matches('^(background|logo)\\..+') &&
+                       request.resource.size <= 25 * 1024 * 1024 &&
+                       request.resource.contentType.matches('^image/.*')
+                     )
+                   );
+    }
+
+    // Denegar cualquier otra ruta por defecto
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

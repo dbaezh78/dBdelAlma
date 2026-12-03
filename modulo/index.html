@@ -66,6 +66,30 @@
       </div>
 
       <div class="topbar-right">
+        <div id="cloudAuthBox" class="cloud-auth-box">
+          <button
+            type="button"
+            id="btnCloudSignIn"
+            class="cloud-signin-btn"
+            title="Iniciar sesión con Google para guardar y sincronizar tus proyectos en la nube (Firebase)"
+          >
+            <span>☁️</span>
+            <span>Iniciar sesión</span>
+          </button>
+          <div id="cloudUserChip" class="cloud-user-chip hidden" title="Conectado a la nube de dB del Alma">
+            <span class="cloud-dot" aria-hidden="true"></span>
+            <img id="cloudUserAvatar" class="cloud-avatar hidden" alt="" referrerpolicy="no-referrer" />
+            <span id="cloudUserLabel" class="cloud-user-label">Nube activa</span>
+            <button
+              type="button"
+              id="btnCloudSignOut"
+              class="cloud-signout-btn"
+              title="Cerrar sesión de Google"
+            >
+              Salir
+            </button>
+          </div>
+        </div>
         <span id="formatBadge" class="status-pill">16:9 • 1920×1080 Full HD</span>
         <span id="encoderBadge" class="status-pill muted">Detectando MP4...</span>
       </div>
@@ -630,6 +654,16 @@
             </div>
           </div>
 
+          <div id="cloudSyncPanel" class="progress-panel cloud-sync-panel hidden">
+            <div class="progress-head">
+              <span id="cloudSyncStatus">☁️ Sincronizando proyecto con la nube...</span>
+              <strong id="cloudSyncPercent">0%</strong>
+            </div>
+            <div class="progress-track">
+              <div id="cloudSyncFill" class="progress-fill cloud-fill" style="width: 0%"></div>
+            </div>
+          </div>
+
           <div id="alertBox" class="alert-box hidden"></div>
         </div>
       </main>
@@ -641,7 +675,7 @@
         <div class="modal-header">
           <div>
             <h2 id="projectsModalTitle">Mis Proyectos Guardados</h2>
-            <p class="modal-sub">Guardados en tu navegador con audio, imagen, logotipo y configuración completa</p>
+            <p id="projectsModalSub" class="modal-sub">Sincronizados en la nube (Firebase) + caché local sin conexión (IndexedDB)</p>
           </div>
           <button type="button" id="btnCloseProjectsModal" class="modal-close" aria-label="Cerrar">✕</button>
         </div>
@@ -656,6 +690,7 @@
       </div>
     </div>
 
+    <script type="module" src="./cloud.js"></script>
     <script src="./projects.js"></script>
     <script src="./fontPicker.js"></script>
     <script src="./visualizers.js"></script>

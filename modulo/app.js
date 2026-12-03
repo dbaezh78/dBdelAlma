@@ -160,6 +160,16 @@
 
     isExporting: false,
     exportCancelled: false,
+
+    // Estado de sincronización en la nube (Firebase Auth + Firestore + Storage)
+    cloudUser: null,
+    cloudAudioUrl: '',
+    cloudBackgroundUrl: '',
+    cloudLogoUrl: '',
+    dirtyAudio: false,
+    dirtyBgImage: false,
+    dirtyLogoImage: false,
+    isCloudSyncing: false,
   };
 
   // Motor del visualizador de 7 estilos
@@ -183,6 +193,16 @@
   const els = {
     formatBadge: document.getElementById('formatBadge'),
     encoderBadge: document.getElementById('encoderBadge'),
+    btnCloudSignIn: document.getElementById('btnCloudSignIn'),
+    cloudUserChip: document.getElementById('cloudUserChip'),
+    cloudUserAvatar: document.getElementById('cloudUserAvatar'),
+    cloudUserLabel: document.getElementById('cloudUserLabel'),
+    btnCloudSignOut: document.getElementById('btnCloudSignOut'),
+    projectsModalSub: document.getElementById('projectsModalSub'),
+    cloudSyncPanel: document.getElementById('cloudSyncPanel'),
+    cloudSyncStatus: document.getElementById('cloudSyncStatus'),
+    cloudSyncPercent: document.getElementById('cloudSyncPercent'),
+    cloudSyncFill: document.getElementById('cloudSyncFill'),
 
     btnSaveProject: document.getElementById('btnSaveProject'),
     btnSaveAsNewProject: document.getElementById('btnSaveAsNewProject'),
@@ -630,6 +650,7 @@
     if (!file) return;
     try {
       await loadAudioFromBlob(file, file.name, false);
+      state.dirtyAudio = true;
     } catch (err) {
       console.error(err);
       showAlert(
@@ -645,6 +666,7 @@
       const reader = new FileReader();
       reader.onload = () => {
         const img = new Image();
+        img.crossOrigin = 'anonymous';
         img.onload = () => resolve(img);
         img.onerror = () => reject(new Error('No se pudo leer la imagen.'));
         img.src = reader.result;
@@ -1463,20 +1485,94 @@
   }
 
   // =========================================================================
-  // PERSISTENCIA DE PROYECTOS (INDEXEDDB + EXPORTAR / IMPORTAR .JSON)
+  // PERSISTENCIA DE PROYECTOS (FIREBASE NUBE + INDEXEDDB CACHÉ + .JSON)
   // =========================================================================
-  function captureCanvasThumbnail() {
+  function setCloudSyncProgress(percent, message) {
+    if (!els.cloudSyncPanel) return;
+    if (percent === null) {
+      els.cloudSyncPanel.classList.add('hidden');
+      return;
+    }
+    const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+    els.cloudSyncPanel.classList.remove('hidden');
+    els.cloudSyncFill.style.width = `${clamped}%`;
+    els.cloudSyncPercent.textContent = `${clamped}%`;
+    els.cloudSyncStatus.textContent = message;
+  }
+
+  function renderCloudAuthUI(authState) {
+    const user = authState && authState.user ? authState.user : null;
+    const unauthorized = authState && authState.unauthorizedEmail ? authState.unauthorizedEmail : null;
+    state.cloudUser = user;
+
+    if (els.btnCloudSignIn && els.cloudUserChip) {
+      if (user) {
+        els.btnCloudSignIn.classList.add('hidden');
+        els.cloudUserChip.classList.remove('hidden');
+        const label = user.displayName || (user.email ? user.email.split('@')[0] : 'Nube activa');
+        els.cloudUserLabel.textContent = label;
+        els.cloudUserChip.title = `Sesión en la nube: ${user.email || label}`;
+        if (user.photoURL && els.cloudUserAvatar) {
+          els.cloudUserAvatar.src = user.photoURL;
+          els.cloudUserAvatar.classList.remove('hidden');
+        } else if (els.cloudUserAvatar) {
+          els.cloudUserAvatar.classList.add('hidden');
+        }
+      } else {
+        els.btnCloudSignIn.classList.remove('hidden');
+        els.cloudUserChip.classList.add('hidden');
+      }
+    }
+
+    if (els.projectsModalSub) {
+      els.projectsModalSub.textContent = user
+        ? `Sincronizados en la nube (${user.email}) + caché local sin conexión (IndexedDB)`
+        : 'Guardados localmente en este navegador (inicia sesión con ☁️ Google arriba para sincronizarlos en la nube)';
+    }
+
+    if (unauthorized) {
+      showAlert(
+        `La cuenta "${unauthorized}" no está autorizada para la nube de dB del Alma. Usa una cuenta familiar autorizada.`,
+        'error'
+      );
+    }
+
+    refreshProjectsCount();
+  }
+
+  function initCloudIntegration() {
+    const attach = () => {
+      const cloud = window.DBVideoCloud;
+      if (!cloud) return;
+      cloud.onAuthChange((authState) => {
+        renderCloudAuthUI(authState);
+      });
+    };
+
+    if (window.DBVideoCloud) {
+      attach();
+    } else {
+      window.addEventListener('db-video-cloud-ready', attach, { once: true });
+    }
+  }
+
+  function captureCanvasThumbnail(maxWidth = 320, quality = 0.72) {
     try {
       const thumbCanvas = document.createElement('canvas');
       const ratio = els.canvas.width / Math.max(1, els.canvas.height);
-      thumbCanvas.width = 320;
-      thumbCanvas.height = Math.round(320 / ratio);
+      thumbCanvas.width = maxWidth;
+      thumbCanvas.height = Math.max(1, Math.round(maxWidth / ratio));
       const tCtx = thumbCanvas.getContext('2d');
       tCtx.drawImage(els.canvas, 0, 0, thumbCanvas.width, thumbCanvas.height);
-      return thumbCanvas.toDataURL('image/jpeg', 0.72);
+      return thumbCanvas.toDataURL('image/jpeg', quality);
     } catch {
       return '';
     }
+  }
+
+  function captureCloudThumbnail() {
+    // Miniatura ligera en Base64 para lista rápida en Firestore (~8-18 KB)
+    return captureCanvasThumbnail(220, 0.55);
   }
 
   function collectSettingsSnapshot() {
@@ -1518,10 +1614,39 @@
     };
   }
 
+  async function fetchMergedProjectsList() {
+    const localRows = await window.DBVideoProjects.listProjects().catch(() => []);
+    let cloudRows = [];
+    let cloudError = null;
+
+    if (window.DBVideoCloud && state.cloudUser) {
+      try {
+        cloudRows = await window.DBVideoCloud.listProjects();
+      } catch (err) {
+        console.warn('No se pudieron listar proyectos de Firestore, usando caché local:', err);
+        cloudError = err;
+      }
+    }
+
+    const byId = new Map();
+    cloudRows.forEach((row) => {
+      byId.set(row.id, { ...row, source: 'cloud' });
+    });
+
+    localRows.forEach((row) => {
+      if (!byId.has(row.id)) {
+        byId.set(row.id, { ...row, source: 'local' });
+      }
+    });
+
+    const merged = Array.from(byId.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    return { projects: merged, cloudError };
+  }
+
   async function refreshProjectsCount() {
     try {
-      const rows = await window.DBVideoProjects.listProjects();
-      els.projectsCountBadge.textContent = String(rows.length);
+      const { projects } = await fetchMergedProjectsList();
+      els.projectsCountBadge.textContent = String(projects.length);
     } catch {
       els.projectsCountBadge.textContent = '0';
     }
@@ -1531,14 +1656,136 @@
     return (name || '').trim().replace(/\s+/g, ' ').toLowerCase();
   }
 
-  async function handleSaveProjectToIndexedDB(forceNew = false) {
+  async function handleSaveProject(forceNew = false) {
+    if (state.isCloudSyncing) return;
+
+    state.isCloudSyncing = true;
+    els.btnSaveProject.disabled = true;
+    els.btnSaveAsNewProject.disabled = true;
+
     try {
-      showAlert('Guardando proyecto completo en tu navegador...', 'info');
       const now = Date.now();
       const cleanName =
         (state.songTitle || '').trim().replace(/\s+/g, ' ') || 'Proyecto sin título';
       const normalizedTarget = normalizeProjectName(cleanName);
+      const settingsSnapshot = collectSettingsSnapshot();
+      const localThumb = captureCanvasThumbnail(320, 0.72);
+      const cloudThumb = captureCloudThumbnail();
+      const isCloudSignedIn = Boolean(window.DBVideoCloud && state.cloudUser);
 
+      if (isCloudSignedIn) {
+        // ===================================================================
+        // GUARDADO EN LA NUBE (FIREBASE STORAGE + FIRESTORE) + CACHÉ LOCAL
+        // ===================================================================
+        setCloudSyncProgress(2, 'Consultando tus proyectos en la nube...');
+        const cloudProjects = await window.DBVideoCloud.listProjects();
+
+        let targetId = null;
+        let matchedCloudDoc = null;
+        let isUpdate = false;
+
+        if (!forceNew) {
+          matchedCloudDoc = cloudProjects.find(
+            (p) => normalizeProjectName(p.songTitle || p.name) === normalizedTarget
+          );
+          if (matchedCloudDoc) {
+            targetId = matchedCloudDoc.projectId || matchedCloudDoc.id;
+            isUpdate = true;
+          }
+        }
+
+        if (!targetId) {
+          targetId = `proj_${now}_${Math.random().toString(36).slice(2, 7)}`;
+        }
+
+        // Si es actualización del mismo proyecto ya cargado, reutilizar URLs si el archivo no cambió.
+        // Si es otro proyecto con el mismo nombre o copia nueva, subir los archivos actuales.
+        const sameLoadedProject = isUpdate && state.currentProjectId === targetId;
+        const effectiveDirty = forceNew
+          ? { audio: true, bgImage: true, logoImage: true }
+          : {
+              audio: state.dirtyAudio || !sameLoadedProject || !matchedCloudDoc?.audioUrl,
+              bgImage: state.dirtyBgImage || !sameLoadedProject || !matchedCloudDoc?.backgroundUrl,
+              logoImage: state.dirtyLogoImage || !sameLoadedProject || !matchedCloudDoc?.logoUrl,
+            };
+
+        const cloudRes = await window.DBVideoCloud.saveProject({
+          projectId: targetId,
+          isUpdate,
+          existingDoc: matchedCloudDoc,
+          songTitle: cleanName,
+          badgeTitle: state.channelName || '',
+          badgeSubtitle: state.channelSubtitle || '',
+          thumbnailBase64: cloudThumb,
+          settings: settingsSnapshot,
+          audioBlob: state.audioBlob || null,
+          audioFileName: state.audioFileName || '',
+          bgImageBlob: state.bgImageBlob || null,
+          bgImageName: state.bgImageName || '',
+          logoImageBlob: state.logoImageBlob || null,
+          logoImageName: state.logoImageName || '',
+          dirtyMedia: effectiveDirty,
+          onProgress: (pct, msg) => setCloudSyncProgress(pct, msg),
+        });
+
+        // Guardar también en IndexedDB como caché local sin conexión
+        const localRecord = {
+          id: targetId,
+          name: cleanName,
+          updatedAt: now,
+          thumbnailDataUrl: localThumb,
+          settings: settingsSnapshot,
+          audioBlob: state.audioBlob || null,
+          audioFileName: state.audioFileName || '',
+          bgImageBlob: state.bgImageBlob || null,
+          bgImageName: state.bgImageName || '',
+          logoImageBlob: state.logoImageBlob || null,
+          logoImageName: state.logoImageName || '',
+          audioUrl: cloudRes.audioUrl || '',
+          backgroundUrl: cloudRes.backgroundUrl || '',
+          logoUrl: cloudRes.logoUrl || '',
+          source: 'cloud',
+        };
+        await window.DBVideoProjects.saveProject(localRecord).catch(() => {});
+
+        state.currentProjectId = targetId;
+        state.cloudAudioUrl = cloudRes.audioUrl || '';
+        state.cloudBackgroundUrl = cloudRes.backgroundUrl || '';
+        state.cloudLogoUrl = cloudRes.logoUrl || '';
+        state.dirtyAudio = false;
+        state.dirtyBgImage = false;
+        state.dirtyLogoImage = false;
+
+        await refreshProjectsCount();
+        setTimeout(() => setCloudSyncProgress(null, ''), 1200);
+
+        const reusedNote =
+          isUpdate && cloudRes.uploadedCount === 0
+            ? ' (archivos multimedia reutilizados sin re-subir)'
+            : '';
+        if (forceNew) {
+          showAlert(
+            `☁️ ¡Copia independiente "${cleanName}" guardada en la nube y en caché local!`,
+            'success'
+          );
+        } else if (isUpdate) {
+          showAlert(
+            `☁️ ¡Proyecto "${cleanName}" actualizado en la nube${reusedNote}!`,
+            'success'
+          );
+        } else {
+          showAlert(
+            `☁️ ¡Nuevo proyecto "${cleanName}" guardado en la nube (Firebase) y disponible desde cualquier computadora!`,
+            'success'
+          );
+        }
+        return;
+      }
+
+      // ===================================================================
+      // MODO SIN SESIÓN: GUARDADO LOCAL EN INDEXEDDB (OFFLINE)
+      // ===================================================================
+      showAlert('Guardando proyecto completo en tu navegador...', 'info');
       const existingProjects = await window.DBVideoProjects.listProjects();
       let targetId = null;
       let wasUpdated = false;
@@ -1561,42 +1808,54 @@
         id: targetId,
         name: cleanName,
         updatedAt: now,
-        thumbnailDataUrl: captureCanvasThumbnail(),
-        settings: collectSettingsSnapshot(),
+        thumbnailDataUrl: localThumb,
+        settings: settingsSnapshot,
         audioBlob: state.audioBlob || null,
         audioFileName: state.audioFileName || '',
         bgImageBlob: state.bgImageBlob || null,
         bgImageName: state.bgImageName || '',
         logoImageBlob: state.logoImageBlob || null,
         logoImageName: state.logoImageName || '',
+        source: 'local',
       };
 
       await window.DBVideoProjects.saveProject(record);
       state.currentProjectId = targetId;
       await refreshProjectsCount();
 
+      const cloudHint = ' Inicia sesión arriba (☁️) si deseas sincronizarlo en la nube.';
       if (forceNew) {
         showAlert(
-          `¡Copia independiente "${cleanName}" guardada como nuevo proyecto!`,
+          `💾 Copia "${cleanName}" guardada localmente en este navegador.${cloudHint}`,
           'success'
         );
       } else if (wasUpdated) {
         showAlert(
-          `¡Proyecto "${cleanName}" actualizado con tus últimos cambios!`,
+          `💾 Proyecto "${cleanName}" actualizado localmente en este navegador.${cloudHint}`,
           'success'
         );
       } else {
         showAlert(
-          `¡Nuevo proyecto "${cleanName}" guardado en Mis Proyectos! (Los proyectos anteriores se conservan intactos).`,
+          `💾 Proyecto "${cleanName}" guardado localmente en este navegador.${cloudHint}`,
           'success'
         );
       }
     } catch (err) {
       console.error('Error guardando proyecto:', err);
-      showAlert(
-        `No se pudo guardar el proyecto en IndexedDB: ${err instanceof Error ? err.message : String(err)}`,
-        'error'
-      );
+      setCloudSyncProgress(null, '');
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      if (rawMsg.toLowerCase().includes('permission') || rawMsg.toLowerCase().includes('unauthorized')) {
+        showAlert(
+          `Firebase rechazó el guardado (${rawMsg}). Verifica que publicaste las reglas actualizadas de firestore.rules y storage.rules en Firebase Console (db-mcloud).`,
+          'error'
+        );
+      } else {
+        showAlert(`No se pudo guardar el proyecto: ${rawMsg}`, 'error');
+      }
+    } finally {
+      state.isCloudSyncing = false;
+      els.btnSaveProject.disabled = false;
+      els.btnSaveAsNewProject.disabled = false;
     }
   }
 
@@ -1605,6 +1864,14 @@
     const s = record.settings || {};
 
     state.currentProjectId = record.id || null;
+    state.cloudAudioUrl = record.audioUrl || '';
+    state.cloudBackgroundUrl = record.backgroundUrl || '';
+    state.cloudLogoUrl = record.logoUrl || '';
+    const fromCloud = record.source === 'cloud';
+    state.dirtyAudio = !fromCloud && Boolean(record.audioBlob) && !state.cloudAudioUrl;
+    state.dirtyBgImage = !fromCloud && Boolean(record.bgImageBlob) && !state.cloudBackgroundUrl;
+    state.dirtyLogoImage = !fromCloud && Boolean(record.logoImageBlob) && !state.cloudLogoUrl;
+
     state.format = s.format === '9:16' ? '9:16' : '16:9';
     state.quality = s.quality === '720' ? '720' : '1080';
     state.showSafeZoneGuide = s.showSafeZoneGuide !== false;
@@ -1856,6 +2123,12 @@
 
       const meta = document.createElement('div');
       meta.className = 'project-meta';
+
+      const srcBadge = document.createElement('span');
+      srcBadge.className = `project-source-badge ${proj.source === 'cloud' ? 'cloud' : 'local'}`;
+      srcBadge.textContent = proj.source === 'cloud' ? '☁️ Nube' : '💾 Local';
+      meta.appendChild(srcBadge);
+
       const fmtTag = document.createElement('span');
       fmtTag.className = 'project-tag';
       fmtTag.textContent = proj.settings?.format || '16:9';
@@ -1888,9 +2161,13 @@
       loadBtn.textContent = 'Cargar proyecto';
       loadBtn.addEventListener('click', async () => {
         els.projectsModal.classList.add('hidden');
-        const fullRecord = await window.DBVideoProjects.getProject(proj.id);
-        if (fullRecord) {
-          await applyLoadedProjectRecord(fullRecord);
+        if (proj.source === 'cloud') {
+          await loadCloudProjectRecord(proj);
+        } else {
+          const fullRecord = await window.DBVideoProjects.getProject(proj.id);
+          if (fullRecord) {
+            await applyLoadedProjectRecord({ ...fullRecord, source: 'local' });
+          }
         }
       });
 
@@ -1900,12 +2177,27 @@
       delBtn.textContent = '🗑';
       delBtn.title = 'Eliminar proyecto';
       delBtn.addEventListener('click', async () => {
-        if (!window.confirm(`¿Eliminar el proyecto "${proj.name}"?`)) return;
-        await window.DBVideoProjects.deleteProject(proj.id);
-        if (state.currentProjectId === proj.id) {
-          state.currentProjectId = null;
+        const targetLabel =
+          proj.source === 'cloud'
+            ? `¿Eliminar el proyecto "${proj.name}" de la nube (Firebase) y de la caché local?`
+            : `¿Eliminar el proyecto local "${proj.name}"?`;
+        if (!window.confirm(targetLabel)) return;
+        try {
+          if (proj.source === 'cloud' && window.DBVideoCloud && state.cloudUser) {
+            await window.DBVideoCloud.deleteProject(proj);
+          }
+          await window.DBVideoProjects.deleteProject(proj.id).catch(() => {});
+          if (state.currentProjectId === proj.id) {
+            state.currentProjectId = null;
+          }
+          await openProjectsModal();
+          showAlert(`Proyecto "${proj.name}" eliminado.`, 'info');
+        } catch (err) {
+          showAlert(
+            `No se pudo eliminar el proyecto: ${err instanceof Error ? err.message : String(err)}`,
+            'error'
+          );
         }
-        await openProjectsModal();
       });
 
       actions.appendChild(loadBtn);
@@ -1916,18 +2208,113 @@
     });
   }
 
+  async function loadCloudProjectRecord(proj) {
+    try {
+      setCloudSyncProgress(10, `Cargando "${proj.name}" desde la nube...`);
+
+      // 1) Revisar si ya tenemos los Blobs en caché local de IndexedDB con las mismas URLs
+      const cached = await window.DBVideoProjects.getProject(proj.id).catch(() => null);
+      const reuseAudio =
+        cached && cached.audioBlob && cached.audioUrl && cached.audioUrl === proj.audioUrl;
+      const reuseBg =
+        cached &&
+        cached.bgImageBlob &&
+        cached.backgroundUrl &&
+        cached.backgroundUrl === proj.backgroundUrl;
+      const reuseLogo =
+        cached && cached.logoImageBlob && cached.logoUrl && cached.logoUrl === proj.logoUrl;
+
+      let audioBlob = reuseAudio ? cached.audioBlob : null;
+      let bgImageBlob = reuseBg ? cached.bgImageBlob : null;
+      let logoImageBlob = reuseLogo ? cached.logoImageBlob : null;
+
+      // 2) Descargar desde Firebase Storage como Blob local (0 bloqueos CORS / Canvas sin contaminación)
+      const tasks = [];
+      if (proj.audioUrl && !audioBlob) tasks.push('audio');
+      if (proj.backgroundUrl && !bgImageBlob) tasks.push('background');
+      if (proj.logoUrl && !logoImageBlob) tasks.push('logo');
+
+      let completed = 0;
+      const step = (label) => {
+        completed += 1;
+        const pct = Math.min(92, Math.round(15 + (completed / Math.max(1, tasks.length)) * 75));
+        setCloudSyncProgress(pct, label);
+      };
+
+      if (proj.backgroundUrl && !bgImageBlob) {
+        setCloudSyncProgress(25, 'Descargando imagen de fondo desde Firebase Storage...');
+        bgImageBlob = await window.DBVideoCloud.downloadMediaAsBlob(proj.backgroundUrl);
+        step('Imagen de fondo lista...');
+      }
+
+      if (proj.logoUrl && !logoImageBlob) {
+        setCloudSyncProgress(45, 'Descargando logotipo desde Firebase Storage...');
+        logoImageBlob = await window.DBVideoCloud.downloadMediaAsBlob(proj.logoUrl);
+        step('Logotipo listo...');
+      }
+
+      if (proj.audioUrl && !audioBlob) {
+        setCloudSyncProgress(65, 'Descargando archivo de audio desde Firebase Storage...');
+        audioBlob = await window.DBVideoCloud.downloadMediaAsBlob(proj.audioUrl);
+        step('Audio descargado...');
+      }
+
+      const fullRecord = {
+        id: proj.id,
+        name: proj.name,
+        updatedAt: proj.updatedAt || Date.now(),
+        thumbnailDataUrl: proj.thumbnailDataUrl || proj.thumbnailBase64 || '',
+        settings: proj.settings || {},
+        audioBlob,
+        audioFileName: proj.audioFileName || '',
+        audioUrl: proj.audioUrl || '',
+        bgImageBlob,
+        bgImageName: proj.bgImageName || '',
+        backgroundUrl: proj.backgroundUrl || '',
+        logoImageBlob,
+        logoImageName: proj.logoImageName || '',
+        logoUrl: proj.logoUrl || '',
+        source: 'cloud',
+      };
+
+      // Actualizar caché local en IndexedDB para futuras cargas instantáneas sin conexión
+      await window.DBVideoProjects.saveProject(fullRecord).catch(() => {});
+
+      setCloudSyncProgress(96, 'Restaurando lienzo y audio en el editor...');
+      await applyLoadedProjectRecord(fullRecord);
+      setCloudSyncProgress(100, '¡Proyecto cargado desde la nube!');
+      setTimeout(() => setCloudSyncProgress(null, ''), 900);
+    } catch (err) {
+      console.error('Error cargando proyecto desde la nube:', err);
+      setCloudSyncProgress(null, '');
+      showAlert(
+        `No se pudo cargar "${proj.name}" desde Firebase: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+        'error'
+      );
+    }
+  }
+
   async function openProjectsModal() {
     els.projectsModal.classList.remove('hidden');
     if (els.projectsSearchInput) {
       els.projectsSearchInput.value = '';
     }
-    els.projectsList.innerHTML = '<div class="projects-empty">Cargando proyectos...</div>';
+    els.projectsList.innerHTML =
+      '<div class="projects-empty">Cargando proyectos de la nube y caché local...</div>';
 
     try {
-      const projects = await window.DBVideoProjects.listProjects();
+      const { projects, cloudError } = await fetchMergedProjectsList();
       cachedProjectsForModal = projects;
       els.projectsCountBadge.textContent = String(projects.length);
       renderProjectsModalList();
+      if (cloudError) {
+        showAlert(
+          `No se pudo consultar la nube (${cloudError.message}). Mostrando caché local de IndexedDB.`,
+          'info'
+        );
+      }
     } catch (err) {
       els.projectsList.innerHTML = `<div class="projects-empty">Error cargando proyectos: ${
         err instanceof Error ? err.message : String(err)
@@ -2551,9 +2938,47 @@
   // CONEXIÓN DE EVENTOS DE LA INTERFAZ
   // =========================================================================
   function bindEvents() {
-    // Proyectos Guardados (IndexedDB inteligente + Guardar como Nuevo + JSON)
-    els.btnSaveProject.addEventListener('click', () => handleSaveProjectToIndexedDB(false));
-    els.btnSaveAsNewProject.addEventListener('click', () => handleSaveProjectToIndexedDB(true));
+    // Autenticación con Google para sincronización en la nube (Firebase)
+    if (els.btnCloudSignIn) {
+      els.btnCloudSignIn.addEventListener('click', async () => {
+        if (!window.DBVideoCloud) {
+          showAlert('Conectando con Firebase, inténtalo de nuevo en un segundo...', 'info');
+          return;
+        }
+        els.btnCloudSignIn.disabled = true;
+        try {
+          const user = await window.DBVideoCloud.signInWithGoogle();
+          if (user) {
+            showAlert(
+              `☁️ Sesión iniciada como ${user.displayName || user.email}. Tus proyectos se guardarán en la nube.`,
+              'success'
+            );
+          }
+        } catch (err) {
+          showAlert(
+            err instanceof Error ? err.message : 'No se pudo iniciar sesión con Google.',
+            'error'
+          );
+        } finally {
+          els.btnCloudSignIn.disabled = false;
+        }
+      });
+    }
+
+    if (els.btnCloudSignOut) {
+      els.btnCloudSignOut.addEventListener('click', async () => {
+        if (!window.DBVideoCloud) return;
+        await window.DBVideoCloud.signOutUser().catch(() => {});
+        showAlert(
+          'Sesión cerrada. Tus proyectos guardados localmente en IndexedDB siguen disponibles.',
+          'info'
+        );
+      });
+    }
+
+    // Proyectos Guardados (Firebase Nube + IndexedDB caché + Guardar como Nuevo + JSON)
+    els.btnSaveProject.addEventListener('click', () => handleSaveProject(false));
+    els.btnSaveAsNewProject.addEventListener('click', () => handleSaveProject(true));
     els.btnOpenProjects.addEventListener('click', openProjectsModal);
     els.btnCloseProjectsModal.addEventListener('click', () => {
       els.projectsModal.classList.add('hidden');
@@ -2640,6 +3065,7 @@
       els.bgImageLabel.textContent = file.name;
       state.bgImageBlob = file;
       state.bgImageName = file.name;
+      state.dirtyBgImage = true;
       try {
         state.bgImage = await loadImageFromBlob(file);
       } catch {
@@ -2776,6 +3202,7 @@
       els.logoFileLabel.textContent = file.name;
       state.logoImageBlob = file;
       state.logoImageName = file.name;
+      state.dirtyLogoImage = true;
       try {
         state.logoImage = await loadImageFromBlob(file);
         els.btnClearLogo.classList.remove('hidden');
@@ -2788,6 +3215,8 @@
       state.logoImage = null;
       state.logoImageBlob = null;
       state.logoImageName = '';
+      state.cloudLogoUrl = '';
+      state.dirtyLogoImage = true;
       els.logoInput.value = '';
       els.logoFileLabel.textContent = 'Logotipo de insignia (Opcional)';
       els.btnClearLogo.classList.add('hidden');
@@ -3084,6 +3513,7 @@
   syncAttributesInputsFromState();
   bindEvents();
   syncEffectDurationAvailability();
+  initCloudIntegration();
   refreshProjectsCount();
   startRenderLoop();
 })();

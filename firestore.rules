@@ -4,9 +4,10 @@ rules_version = '2';
 // Assumed Data Model — dBdelAlma (Firebase Project: db-mcloud)
 // ===============================================================
 //
-// All application data is strictly namespaced under /dBdelAlma/workspace
-// so that other future applications hosted in the shared `db-mcloud`
-// Firebase project remain completely isolated and denied by default.
+// All primary app data is strictly namespaced under /dBdelAlma/workspace,
+// and the isolated Video Generator module (`modulo/`) stores per-user
+// project documents in /video_projects/{projectId}. All other paths in
+// the shared `db-mcloud` Firebase project remain isolated and denied by default.
 //
 // Access Control:
 //   - Whitelist-only collaborative family workspace via Google Sign-In.
@@ -14,7 +15,10 @@ rules_version = '2';
 //       * dbaezh78@gmail.com
 //       * jdbaezh@gmail.com
 //       * djbaez.bd@gmail.com
-//   - All paths outside /dBdelAlma/workspace/** are strictly denied.
+//   - /dBdelAlma/workspace/** is collaborative across whitelisted family members.
+//   - /video_projects/{projectId} is restricted to whitelisted family members
+//     and strictly owner-scoped per authenticated `uid`.
+//   - All other paths are strictly denied by default.
 //
 // Document: /dBdelAlma/workspace
 //   - Optional metadata/namespace container document.
@@ -57,6 +61,27 @@ rules_version = '2';
 //   - createdByEmail: string (required, valid email <=254 chars, must equal caller email on create, immutable)
 //   - createdAt: timestamp (required, near request.time on create, immutable)
 //   - updatedAt: timestamp (required, near request.time on create and update)
+//
+// Collection: /video_projects/{projectId}
+// Document ID: Custom or auto-generated project ID (1..128 chars)
+// Owner-scoped per user (`uid`) within the whitelisted family members.
+// Fields (all required; no extraneous fields allowed):
+//   - projectId: string (1..128 chars, equals document ID on create, immutable)
+//   - uid: string (1..128 chars, equals request.auth.uid on create, immutable)
+//   - songTitle: string (1..200 chars) - Song/project display title
+//   - badgeTitle: string (0..120 chars) - Badge primary label
+//   - badgeSubtitle: string (0..120 chars) - Badge secondary label
+//   - audioUrl: string (0..2000 chars, empty string or https:// URL)
+//   - audioFileName: string (0..260 chars)
+//   - backgroundUrl: string (0..2000 chars, empty string or https:// URL)
+//   - bgImageName: string (0..260 chars)
+//   - logoUrl: string (0..2000 chars, empty string or https:// URL)
+//   - logoImageName: string (0..260 chars)
+//   - thumbnailBase64: string (0..120000 chars, empty string or data:image/{jpeg,png,webp};base64,...)
+//   - settings: map (strict 34-key schema covering format, quality, trim,
+//       background framing, visualizer, typography, intro/outro, CTA, and MP4 attributes)
+//   - createdAt: timestamp (near request.time on create, immutable)
+//   - updatedAt: timestamp (near request.time on create and update)
 //
 // ===============================================================
 
@@ -249,6 +274,30 @@ service cloud.firestore {
       return docId is string && docId.size() >= 1 && docId.size() <= 128;
     }
 
+    // Validate a numeric value (int or float) within inclusive bounds
+    function isValidNumber(val, minVal, maxVal) {
+      return (val is int || val is float) &&
+             val >= minVal &&
+             val <= maxVal;
+    }
+
+    // Validate an HTTPS-only URL string or empty string (e.g., Firebase Storage download URLs)
+    function isValidHttpsUrlOrEmpty(val, maxLen) {
+      return val is string &&
+             val.size() <= maxLen &&
+             (val.size() == 0 || val.matches('^https://.+'));
+    }
+
+    // Validate thumbnail data URI: empty string or JPEG/PNG/WebP base64 data URI (<= 120,000 chars)
+    function isValidThumbnailBase64(val) {
+      return val is string &&
+             val.size() <= 120000 &&
+             (val.size() == 0 ||
+              (val.size() >= 23 && val[0:23] == 'data:image/jpeg;base64,') ||
+              (val.size() >= 22 && val[0:22] == 'data:image/png;base64,') ||
+              (val.size() >= 23 && val[0:23] == 'data:image/webp;base64,'));
+    }
+
     // ===============================================================
     // Domain Validators (Invoked on BOTH create and update)
     // ===============================================================
@@ -364,6 +413,138 @@ service cloud.firestore {
       ]);
     }
 
+    function isValidVideoProjectSettings(s) {
+      let allowedKeys = [
+        'format',
+        'quality',
+        'showSafeZoneGuide',
+        'trimStart',
+        'trimEnd',
+        'bgPosX',
+        'bgPosY',
+        'bgZoom',
+        'kenBurns',
+        'visualizerStyle',
+        'waveScale',
+        'wavePosY16x9',
+        'wavePosY9x16',
+        'accentKey',
+        'songTitle',
+        'titleFont',
+        'titleSize',
+        'channelName',
+        'channelSubtitle',
+        'channelFont',
+        'channelSize',
+        'introEffect',
+        'introDuration',
+        'outroEffect',
+        'outroDuration',
+        'ctaEnabled',
+        'ctaStyle',
+        'ctaLang',
+        'attrTitle',
+        'attrTitleCustom',
+        'attrArtist',
+        'attrWriters',
+        'attrAlbum',
+        'attrComment'
+      ];
+      return s is map &&
+             s.keys().hasAll(allowedKeys) &&
+             s.keys().hasOnly(allowedKeys) &&
+             s.format is string &&
+             s.format in ['16:9', '9:16'] &&
+             s.quality is string &&
+             s.quality in ['720', '1080'] &&
+             s.showSafeZoneGuide is bool &&
+             isValidNumber(s.trimStart, 0, 86400) &&
+             isValidNumber(s.trimEnd, 0, 86400) &&
+             isValidNumber(s.bgPosX, -100, 100) &&
+             isValidNumber(s.bgPosY, -100, 100) &&
+             isValidNumber(s.bgZoom, 50, 300) &&
+             s.kenBurns is bool &&
+             isValidString(s, 'visualizerStyle', 1, 64) &&
+             isValidNumber(s.waveScale, 20, 300) &&
+             isValidNumber(s.wavePosY16x9, 0, 100) &&
+             isValidNumber(s.wavePosY9x16, 0, 100) &&
+             isValidString(s, 'accentKey', 1, 32) &&
+             isValidString(s, 'songTitle', 0, 200) &&
+             isValidString(s, 'titleFont', 1, 120) &&
+             isValidNumber(s.titleSize, 40, 250) &&
+             isValidString(s, 'channelName', 0, 120) &&
+             isValidString(s, 'channelSubtitle', 0, 120) &&
+             isValidString(s, 'channelFont', 1, 120) &&
+             isValidNumber(s.channelSize, 40, 250) &&
+             s.introEffect is string &&
+             s.introEffect in ['none', 'fade', 'zoom', 'slide'] &&
+             isValidNumber(s.introDuration, 0, 15) &&
+             s.outroEffect is string &&
+             s.outroEffect in ['none', 'fade', 'dissolve', 'zoomOut'] &&
+             isValidNumber(s.outroDuration, 0, 15) &&
+             s.ctaEnabled is bool &&
+             isValidString(s, 'ctaStyle', 1, 64) &&
+             s.ctaLang is string &&
+             s.ctaLang in ['es', 'en'] &&
+             isValidString(s, 'attrTitle', 0, 200) &&
+             s.attrTitleCustom is bool &&
+             isValidString(s, 'attrArtist', 0, 200) &&
+             isValidString(s, 'attrWriters', 0, 200) &&
+             isValidString(s, 'attrAlbum', 0, 200) &&
+             isValidString(s, 'attrComment', 0, 500);
+    }
+
+    function isValidVideoProject(data) {
+      let allowedFields = [
+        'projectId',
+        'uid',
+        'songTitle',
+        'badgeTitle',
+        'badgeSubtitle',
+        'audioUrl',
+        'audioFileName',
+        'backgroundUrl',
+        'bgImageName',
+        'logoUrl',
+        'logoImageName',
+        'thumbnailBase64',
+        'settings',
+        'createdAt',
+        'updatedAt'
+      ];
+      return hasRequiredFields(allowedFields) &&
+             hasOnlyAllowedFields(allowedFields) &&
+             isValidString(data, 'projectId', 1, 128) &&
+             isValidString(data, 'uid', 1, 128) &&
+             isValidString(data, 'songTitle', 1, 200) &&
+             isValidString(data, 'badgeTitle', 0, 120) &&
+             isValidString(data, 'badgeSubtitle', 0, 120) &&
+             isValidHttpsUrlOrEmpty(data.audioUrl, 2000) &&
+             isValidString(data, 'audioFileName', 0, 260) &&
+             isValidHttpsUrlOrEmpty(data.backgroundUrl, 2000) &&
+             isValidString(data, 'bgImageName', 0, 260) &&
+             isValidHttpsUrlOrEmpty(data.logoUrl, 2000) &&
+             isValidString(data, 'logoImageName', 0, 260) &&
+             isValidThumbnailBase64(data.thumbnailBase64) &&
+             isValidVideoProjectSettings(data.settings) &&
+             data.createdAt is timestamp &&
+             isTimestampNearNow(data.updatedAt);
+    }
+
+    function isValidVideoProjectCreate(data) {
+      return uidUnchanged() &&
+             isTimestampNearNow(data.createdAt);
+    }
+
+    function isValidVideoProjectUpdate() {
+      return uidNotModified() &&
+             areImmutableFieldsUnchanged([
+               'projectId',
+               'uid',
+               'createdAt'
+             ]);
+    }
+
     // ===============================================================
     // Default Deny — Protects all other paths/apps in `db-mcloud`
     // ===============================================================
@@ -407,6 +588,27 @@ service cloud.firestore {
                          isValidCustomTagUpdate();
         allow delete: if isAllowedFamilyMember();
       }
+    }
+
+    // ===============================================================
+    // Video Generator Module (/video_projects/{projectId})
+    // ===============================================================
+
+    match /video_projects/{projectId} {
+      allow read: if isAllowedFamilyMember() &&
+                     resource.data.uid == request.auth.uid;
+      allow create: if isAllowedFamilyMember() &&
+                       isValidDocId(projectId) &&
+                       request.resource.data.uid == request.auth.uid &&
+                       request.resource.data.projectId == projectId &&
+                       isValidVideoProject(request.resource.data) &&
+                       isValidVideoProjectCreate(request.resource.data);
+      allow update: if isAllowedFamilyMember() &&
+                       resource.data.uid == request.auth.uid &&
+                       isValidVideoProject(request.resource.data) &&
+                       isValidVideoProjectUpdate();
+      allow delete: if isAllowedFamilyMember() &&
+                       resource.data.uid == request.auth.uid;
     }
   }
 }

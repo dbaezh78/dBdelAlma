@@ -1,23 +1,33 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
+import { getStorage } from 'firebase/storage';
 import { getAnalytics, isSupported } from 'firebase/analytics';
+import {
+  DEFAULT_FIREBASE_CONFIG,
+  ALLOWED_EMAILS as SHARED_ALLOWED_EMAILS,
+} from '../modulo/firebaseConfig.js';
 
 // Configuración de Firebase para el proyecto dB-Mcloud (David Báez Manager Cloud)
-// Todas las tablas/colecciones de esta app viven estrictamente bajo: dBdelAlma/workspace/*
-const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'AIzaSyAIcBTvZ4v9m-R0ClreFFn5-CQi8UMVEiA',
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'db-mcloud.firebaseapp.com',
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'db-mcloud',
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'db-mcloud.firebasestorage.app',
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '150893960453',
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || '1:150893960453:web:6b6165d07339939059ab6c',
-  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || 'G-XXVVCW97NX',
+// Compartida con el módulo de video (modulo/firebaseConfig.js)
+export const firebaseConfig = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || DEFAULT_FIREBASE_CONFIG.apiKey,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || DEFAULT_FIREBASE_CONFIG.authDomain,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || DEFAULT_FIREBASE_CONFIG.projectId,
+  storageBucket:
+    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || DEFAULT_FIREBASE_CONFIG.storageBucket,
+  messagingSenderId:
+    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID ||
+    DEFAULT_FIREBASE_CONFIG.messagingSenderId,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || DEFAULT_FIREBASE_CONFIG.appId,
+  measurementId:
+    import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || DEFAULT_FIREBASE_CONFIG.measurementId,
 };
 
 export const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app);
+export const storage = getStorage(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
@@ -34,17 +44,13 @@ isSupported()
 
 /**
  * Cuentas de Gmail autorizadas para entrar a dBdelAlma.
- * NOTA: Esta lista también se valida de forma estricta en firestore.rules (servidor).
+ * NOTA: Esta lista también se valida de forma estricta en firestore.rules y storage.rules.
  */
-export const ALLOWED_EMAILS = [
-  'dbaezh78@gmail.com',
-  'jdbaezh@gmail.com',
-  'djbaez.bd@gmail.com',
-] as const;
+export const ALLOWED_EMAILS = SHARED_ALLOWED_EMAILS as readonly string[];
 
 export function isAllowedEmail(email: string | null | undefined): boolean {
   if (!email) return false;
-  return (ALLOWED_EMAILS as readonly string[]).includes(email.toLowerCase().trim());
+  return ALLOWED_EMAILS.includes(email.toLowerCase().trim());
 }
 
 /**
