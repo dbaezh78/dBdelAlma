@@ -10,6 +10,7 @@ import React, {
 } from 'react';
 import { Cloud } from 'lucide-react';
 import type { StanzaComment, SunoTag, SunoTagCategory } from '../types';
+import type { SpellIssue } from '../services/spellCheckService';
 import { CATEGORY_META } from '../data/sunoCatalog';
 import { inferCategory } from '../utils/sunoInterpreter';
 
@@ -23,6 +24,7 @@ interface ColoredLyricsEditorProps {
   onChange: (value: string) => void;
   allTags: SunoTag[];
   comments?: StanzaComment[];
+  spellIssues?: SpellIssue[];
   activeCommentId?: string | null;
   onAltRightClickLine?: (info: { lineIndex: number; clientX: number; clientY: number }) => void;
   onClickCommentCloud?: (comment: StanzaComment) => void;
@@ -44,10 +46,62 @@ function resolveTagCategory(rawTag: string, tagMap: Map<string, SunoTagCategory>
 }
 
 /**
- * Convierte el texto plano de la letra en HTML plano (sin bloques anidados, solo <span> y texto)
- * aplicando los colores exactos por tipo de etiqueta para que se diferencien al instante.
+ * Escapa texto normal y resalta con subrayado ondulado rojo únicamente los errores
+ * detectados en español (nunca dentro de [...]).
  */
-function buildHighlightedHtml(text: string, tagMap: Map<string, SunoTagCategory>): string {
+function renderPlainSegmentWithSpelling(
+  text: string,
+  segmentStart: number,
+  segmentEnd: number,
+  issues: SpellIssue[]
+): string {
+  if (issues.length === 0) {
+    return escapeHtml(text.slice(segmentStart, segmentEnd));
+  }
+
+  const relevant = issues
+    .filter((i) => i.offset >= segmentStart && i.offset + i.length <= segmentEnd)
+    .sort((a, b) => a.offset - b.offset);
+
+  if (relevant.length === 0) {
+    return escapeHtml(text.slice(segmentStart, segmentEnd));
+  }
+
+  let html = '';
+  let cursor = segmentStart;
+
+  for (const issue of relevant) {
+    if (issue.offset < cursor) continue;
+    if (issue.offset > cursor) {
+      html += escapeHtml(text.slice(cursor, issue.offset));
+    }
+    const word = text.slice(issue.offset, issue.offset + issue.length);
+    const tip =
+      issue.replacements.length > 0
+        ? `${issue.shortLabel}: ¿${issue.replacements.slice(0, 3).join(' / ')}?`
+        : issue.message;
+    html += `<span class="underline decoration-wavy decoration-rose-500 decoration-2 underline-offset-4 bg-rose-50/70 rounded-xs" title="${escapeHtml(
+      tip
+    )}">${escapeHtml(word)}</span>`;
+    cursor = issue.offset + issue.length;
+  }
+
+  if (cursor < segmentEnd) {
+    html += escapeHtml(text.slice(cursor, segmentEnd));
+  }
+
+  return html;
+}
+
+/**
+ * Convierte el texto plano de la letra en HTML plano (sin bloques anidados, solo <span> y texto)
+ * aplicando los colores exactos por tipo de etiqueta y subrayado ortográfico solo fuera de [...].
+ */
+function buildHighlightedHtml(
+  text: string,
+  tagMap: Map<string, SunoTagCategory>,
+  spellIssues: SpellIssue[] = []
+): string {
   if (!text) return '';
 
   const tokenRegex = /(\[[^\[\]\n]+\]|\([^()\n]+\))/g;
@@ -57,23 +111,31 @@ function buildHighlightedHtml(text: string, tagMap: Map<string, SunoTagCategory>
   for (const match of text.matchAll(tokenRegex)) {
     const idx = match.index ?? 0;
     if (idx > lastIndex) {
-      result += escapeHtml(text.slice(lastIndex, idx));
+      result += renderPlainSegmentWithSpelling(text, lastIndex, idx, spellIssues);
     }
 
     const token = match[0];
     if (token.startsWith('[')) {
+      // Todo lo que está entre [...] se colorea según su tipo y NUNCA se marca como error ortográfico
       const category = resolveTagCategory(token, tagMap);
       const cls = CATEGORY_META[category]?.editorTextClass ?? 'text-[#e06c28] italic';
       result += `<span class="${cls}" spellcheck="false">${escapeHtml(token)}</span>`;
     } else {
-      result += `<span class="text-slate-500 italic">${escapeHtml(token)}</span>`;
+      // En (coros / segunda voz) sí permitimos subrayar ortografía en español
+      const innerHtml = renderPlainSegmentWithSpelling(
+        text,
+        idx,
+        idx + token.length,
+        spellIssues
+      );
+      result += `<span class="text-slate-500 italic">${innerHtml}</span>`;
     }
 
     lastIndex = idx + token.length;
   }
 
   if (lastIndex < text.length) {
-    result += escapeHtml(text.slice(lastIndex));
+    result += renderPlainSegmentWithSpelling(text, lastIndex, text.length, spellIssues);
   }
 
   if (text.endsWith('\n')) {
@@ -356,6 +418,7 @@ export const ColoredLyricsEditor = forwardRef<ColoredLyricsEditorHandle, Colored
       onChange,
       allTags,
       comments = [],
+      spellIssues = [],
       activeCommentId,
       onAltRightClickLine,
       onClickCommentCloud,
@@ -418,7 +481,7 @@ export const ColoredLyricsEditor = forwardRef<ColoredLyricsEditorHandle, Colored
       const wrapper = wrapperRef.current;
       if (!el || isComposingRef.current) return;
 
-      const nextHtml = buildHighlightedHtml(value, tagMap);
+      const nextHtml = buildHighlightedHtml(value, tagMap, spellIssues);
       if (el.innerHTML !== nextHtml) {
         const isFocused = document.activeElement === el;
         const selToRestore =
@@ -459,7 +522,7 @@ export const ColoredLyricsEditor = forwardRef<ColoredLyricsEditorHandle, Colored
       } else {
         setPositionedClouds([]);
       }
-    }, [value, tagMap, comments, layoutTick]);
+    }, [value, tagMap, spellIssues, comments, layoutTick]);
 
     const captureSelection = useCallback(() => {
       const el = editorRef.current;
@@ -639,7 +702,7 @@ export const ColoredLyricsEditor = forwardRef<ColoredLyricsEditorHandle, Colored
           role="textbox"
           aria-multiline="true"
           aria-label="Editor de letra y etiquetas para Suno"
-          spellCheck={true}
+          spellCheck={false}
           onInput={handleInput}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}

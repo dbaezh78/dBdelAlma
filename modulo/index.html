@@ -1,0 +1,570 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Generador de Videos Musicales — dB del Alma</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23f59e0b'/%3E%3Cpath d='M22 18l24 14-24 14V18Z' fill='%230c0a09'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Alex+Brush&family=Bebas+Neue&family=Cinzel:wght@600;700&family=Cormorant+Garamond:wght@600;700&family=Dancing+Script:wght@600;700&family=Great+Vibes&family=JetBrains+Mono:wght@500;600&family=Lobster&family=Lora:wght@600;700&family=Montserrat:wght@500;600;700;800&family=Oswald:wght@500;600;700&family=Pacifico&family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Poppins:wght@500;600;700;800&family=Raleway:wght@600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <!-- Barra superior fija con regreso a la app principal + Proyectos Guardados -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <a href="../index.html" class="back-btn" title="Regresar a dBdelAlma (Compositor Suno)">
+          <span class="back-arrow">←</span>
+          <span>Volver al Inicio</span>
+        </a>
+        <div class="divider-v"></div>
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"></polygon>
+            </svg>
+          </div>
+          <div>
+            <h1>Generador de Videos Musicales</h1>
+            <p class="brand-sub">Visualizador de Audio • dB del Alma</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Barra de Proyectos Guardados (IndexedDB + .JSON) -->
+      <div class="projects-toolbar">
+        <button type="button" id="btnSaveProject" class="proj-btn accent" title="Guardar este proyecto completo en el navegador (IndexedDB)">
+          <span>💾</span>
+          <span>Guardar Proyecto</span>
+        </button>
+        <button type="button" id="btnOpenProjects" class="proj-btn" title="Ver, cargar o eliminar tus proyectos guardados">
+          <span>📂</span>
+          <span>Mis Proyectos</span>
+          <span id="projectsCountBadge" class="count-pill">0</span>
+        </button>
+        <button type="button" id="btnExportProject" class="proj-btn" title="Descargar respaldo completo del proyecto en un archivo .json">
+          <span>⬇</span>
+          <span class="hide-md">Exportar (.json)</span>
+        </button>
+        <label class="proj-btn file-label" title="Abrir un archivo de proyecto .json guardado en tu computadora">
+          <input type="file" id="importProjectInput" accept=".json,application/json" />
+          <span>⬆</span>
+          <span class="hide-md">Importar</span>
+        </label>
+      </div>
+
+      <div class="topbar-right">
+        <span id="formatBadge" class="status-pill">16:9 • 1920×1080 Full HD</span>
+        <span id="encoderBadge" class="status-pill muted">Detectando MP4...</span>
+      </div>
+    </header>
+
+    <!-- Layout principal: Panel de controles a la izquierda + Lienzo en vivo a la derecha -->
+    <div class="studio-layout">
+      <!-- PANEL DE CONTROLES -->
+      <aside class="controls-panel">
+        <!-- 1. Formato y Resolución -->
+        <section class="card">
+          <div class="card-header">
+            <span class="step-badge">1</span>
+            <h2>Formato y Resolución</h2>
+          </div>
+
+          <div class="format-grid">
+            <button
+              type="button"
+              id="btnFormat16x9"
+              class="format-btn active"
+              data-format="16:9"
+            >
+              <span class="ratio-box ratio-16-9"></span>
+              <strong>YouTube Horizontal</strong>
+              <small>16:9 • Full HD</small>
+            </button>
+            <button
+              type="button"
+              id="btnFormat9x16"
+              class="format-btn"
+              data-format="9:16"
+            >
+              <span class="ratio-box ratio-9-16"></span>
+              <strong>Short / Vertical</strong>
+              <small>9:16 • Celular</small>
+            </button>
+          </div>
+
+          <div class="field-row mt-sm">
+            <label for="qualitySelect">Calidad de exportación</label>
+            <select id="qualitySelect">
+              <option value="1080" selected>1080p — Máxima calidad (Full HD)</option>
+              <option value="720">720p — Exportación más rápida (HD)</option>
+            </select>
+          </div>
+
+          <label class="toggle-row mt-xs" id="safeZoneRow" style="display: none">
+            <input type="checkbox" id="showSafeZoneGuide" checked />
+            <span>Mostrar guía de zona segura YouTube Shorts (solo en vista previa)</span>
+          </label>
+        </section>
+
+        <!-- 2. Audio y Recorte -->
+        <section class="card">
+          <div class="card-header">
+            <span class="step-badge">2</span>
+            <h2>Audio y Recorte</h2>
+          </div>
+
+          <label class="upload-box" for="audioInput">
+            <input type="file" id="audioInput" accept=".mp3,.wav,.ogg,audio/*" />
+            <div class="upload-icon">🎵</div>
+            <div class="upload-text">
+              <strong id="audioFileLabel">Cargar canción (MP3, WAV, OGG)</strong>
+              <span id="audioMetaLabel">Haz clic o arrastra tu archivo de audio de Suno</span>
+            </div>
+          </label>
+
+          <!-- Mini onda visual con rango de recorte -->
+          <div id="waveformBox" class="waveform-box hidden">
+            <canvas id="waveformCanvas" width="360" height="58"></canvas>
+            <div class="waveform-times">
+              <span id="trimDurationBadge">Duración seleccionada: 00:00</span>
+              <span id="totalDurationLabel">Total: 00:00</span>
+            </div>
+          </div>
+
+          <div class="quick-pills mt-sm">
+            <button type="button" id="btnTrim45" class="chip-btn" disabled>
+              Short 45s
+            </button>
+            <button type="button" id="btnTrim60" class="chip-btn" disabled>
+              Short 60s
+            </button>
+            <button type="button" id="btnTrimFull" class="chip-btn" disabled>
+              Canción Completa
+            </button>
+          </div>
+
+          <div class="two-cols mt-sm">
+            <div class="field">
+              <label for="trimStart">Inicio (seg) <span id="trimStartFmt" class="mono-hint">00:00</span></label>
+              <input type="number" id="trimStart" min="0" step="0.5" value="0" disabled />
+            </div>
+            <div class="field">
+              <label for="trimEnd">Fin (seg) <span id="trimEndFmt" class="mono-hint">00:00</span></label>
+              <input type="number" id="trimEnd" min="0" step="0.5" value="0" disabled />
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. Imagen de Fondo y Encuadre -->
+        <section class="card">
+          <div class="card-header">
+            <span class="step-badge">3</span>
+            <h2>Imagen de Fondo y Encuadre</h2>
+          </div>
+
+          <label class="upload-box compact" for="bgImageInput">
+            <input type="file" id="bgImageInput" accept=".jpg,.jpeg,.png,.webp,image/*" />
+            <div class="upload-icon">🖼️</div>
+            <div class="upload-text">
+              <strong id="bgImageLabel">Cargar imagen de fondo (JPG, PNG, WEBP)</strong>
+              <span>Opcional: se usa fondo de estudio si no cargas imagen</span>
+            </div>
+          </label>
+
+          <div class="slider-group mt-sm">
+            <div class="slider-item">
+              <div class="slider-head">
+                <label for="bgPosX">Posición X</label>
+                <span id="bgPosXVal" class="mono-hint">0%</span>
+              </div>
+              <input type="range" id="bgPosX" min="-100" max="100" step="1" value="0" />
+            </div>
+
+            <div class="slider-item">
+              <div class="slider-head">
+                <label for="bgPosY">Posición Y</label>
+                <span id="bgPosYVal" class="mono-hint">0%</span>
+              </div>
+              <input type="range" id="bgPosY" min="-100" max="100" step="1" value="0" />
+            </div>
+
+            <div class="slider-item">
+              <div class="slider-head">
+                <label for="bgZoom">Zoom</label>
+                <span id="bgZoomVal" class="mono-hint">100%</span>
+              </div>
+              <input type="range" id="bgZoom" min="100" max="250" step="1" value="100" />
+            </div>
+          </div>
+
+          <div class="row-between mt-xs">
+            <label class="toggle-row">
+              <input type="checkbox" id="kenBurnsToggle" checked />
+              <span>Efecto Ken Burns (movimiento sutil)</span>
+            </label>
+            <button type="button" id="btnResetBg" class="text-btn">Restablecer</button>
+          </div>
+        </section>
+
+        <!-- 4. Estilo de Visualizador, Ondas y Color -->
+        <section class="card">
+          <div class="card-header">
+            <span class="step-badge">4</span>
+            <h2>Visualizador de Audio y Color</h2>
+          </div>
+
+          <div class="field">
+            <label>Estilo de Onda / Visualizador (40 estilos con buscador)</label>
+            <div id="visualizerStylePicker" class="word-font-picker"></div>
+          </div>
+
+          <div class="slider-item mt-sm">
+            <div class="slider-head">
+              <label for="waveScaleSlider">Tamaño / Altura de las Ondas</label>
+              <span id="waveScaleVal" class="mono-hint">100%</span>
+            </div>
+            <input type="range" id="waveScaleSlider" min="50" max="200" step="5" value="100" />
+          </div>
+
+          <div class="field mt-sm">
+            <label>Color de acento (ondas y brillo)</label>
+            <div class="accent-grid" id="accentPicker">
+              <button
+                type="button"
+                class="accent-swatch active"
+                data-accent="gold"
+                title="Dorado cálido"
+              >
+                <span class="swatch-dot" style="background: #f5b841"></span>
+                <span>Dorado</span>
+              </button>
+              <button
+                type="button"
+                class="accent-swatch"
+                data-accent="pearl"
+                title="Blanco perla"
+              >
+                <span class="swatch-dot" style="background: #f1f5f9"></span>
+                <span>Perla</span>
+              </button>
+              <button
+                type="button"
+                class="accent-swatch"
+                data-accent="neonBlue"
+                title="Azul neón"
+              >
+                <span class="swatch-dot" style="background: #38bdf8"></span>
+                <span>Azul neón</span>
+              </button>
+              <button
+                type="button"
+                class="accent-swatch"
+                data-accent="emerald"
+                title="Verde esmeralda"
+              >
+                <span class="swatch-dot" style="background: #34d399"></span>
+                <span>Esmeralda</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. Textos, Tipografía e Insignia -->
+        <section class="card">
+          <div class="card-header">
+            <span class="step-badge">5</span>
+            <h2>Textos, Tipografía e Insignia</h2>
+          </div>
+
+          <!-- Bloque Título de Canción -->
+          <div class="sub-box">
+            <div class="field">
+              <label for="songTitleInput">Nombre de la canción</label>
+              <input
+                type="text"
+                id="songTitleInput"
+                placeholder="Ej: La linda del barrio"
+                value="Mi Canción del Alma"
+                maxlength="80"
+              />
+            </div>
+
+            <div class="field mt-xs">
+              <label>Fuente del título (Google Fonts + Fuentes de tu PC)</label>
+              <div id="titleFontPicker"></div>
+            </div>
+
+            <div class="slider-item mt-xs">
+              <div class="slider-head">
+                <label for="titleSizeSlider">Tamaño del título</label>
+                <span id="titleSizeVal" class="mono-hint">100%</span>
+              </div>
+              <input type="range" id="titleSizeSlider" min="60" max="160" step="2" value="100" />
+            </div>
+          </div>
+
+          <!-- Bloque Insignia / Canal -->
+          <div class="sub-box mt-sm">
+            <div class="field">
+              <label for="channelNameInput">Nombre de la insignia / canal</label>
+              <input
+                type="text"
+                id="channelNameInput"
+                placeholder="dB del Alma"
+                value="dB del Alma"
+                maxlength="40"
+              />
+            </div>
+
+            <div class="field mt-xs">
+              <label for="channelSubtitleInput">Subtítulo con destello (respetando mayúsculas)</label>
+              <input
+                type="text"
+                id="channelSubtitleInput"
+                placeholder="Canal Oficial"
+                value="Canal Oficial"
+                maxlength="32"
+              />
+            </div>
+
+            <div class="field mt-xs">
+              <label>Fuente de la insignia (Google Fonts + Fuentes de tu PC)</label>
+              <div id="channelFontPicker"></div>
+            </div>
+
+            <div class="slider-item mt-xs">
+              <div class="slider-head">
+                <label for="channelSizeSlider">Tamaño de la insignia</label>
+                <span id="channelSizeVal" class="mono-hint">100%</span>
+              </div>
+              <input type="range" id="channelSizeSlider" min="60" max="160" step="2" value="100" />
+            </div>
+
+            <label class="upload-box compact mt-sm" for="logoInput">
+              <input type="file" id="logoInput" accept=".jpg,.jpeg,.png,.webp,.svg,image/*" />
+              <div class="upload-icon">✨</div>
+              <div class="upload-text">
+                <strong id="logoFileLabel">Logotipo de insignia (Opcional)</strong>
+                <span>Con haz de luz circular animado</span>
+              </div>
+            </label>
+            <button type="button" id="btnClearLogo" class="text-btn mt-xs hidden">
+              Quitar logotipo
+            </button>
+          </div>
+        </section>
+
+        <!-- 6. Efectos de Entrada y Salida -->
+        <section class="card">
+          <div class="card-header">
+            <span class="step-badge">6</span>
+            <h2>Efectos de Entrada y Salida</h2>
+          </div>
+
+          <div class="two-cols">
+            <div class="field">
+              <label for="introEffect">Entrada (Intro)</label>
+              <select id="introEffect">
+                <option value="fade" selected>Fade In desde negro</option>
+                <option value="zoom">Zoom suave</option>
+                <option value="slide">Deslizamiento</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="introDuration">Duración Intro</label>
+              <select id="introDuration">
+                <option value="1">1 segundo</option>
+                <option value="2" selected>2 segundos</option>
+                <option value="3">3 segundos</option>
+                <option value="4">4 segundos</option>
+                <option value="5">5 segundos</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="two-cols mt-sm">
+            <div class="field">
+              <label for="outroEffect">Salida (Outro)</label>
+              <select id="outroEffect">
+                <option value="fade" selected>Fade Out a negro</option>
+                <option value="dissolve">Desvanecimiento progresivo</option>
+                <option value="zoomOut">Zoom hacia afuera</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="outroDuration">Duración Outro</label>
+              <select id="outroDuration">
+                <option value="1">1 segundo</option>
+                <option value="2">2 segundos</option>
+                <option value="3" selected>3 segundos</option>
+                <option value="4">4 segundos</option>
+                <option value="5">5 segundos</option>
+              </select>
+            </div>
+          </div>
+        </section>
+
+        <!-- 7. Call-to-Action Animado: Like y Suscribirse -->
+        <section class="card">
+          <div class="card-header">
+            <span class="step-badge">7</span>
+            <h2>Animación Like y Suscribirse</h2>
+          </div>
+
+          <label class="toggle-row">
+            <input type="checkbox" id="ctaEnabledToggle" checked />
+            <span>Activar debajo de la insignia (a los 00:20 y casi al final)</span>
+          </label>
+
+          <div class="field mt-sm">
+            <label for="ctaStyleSelect">Estilo de Animación Like y Suscribirse</label>
+            <select id="ctaStyleSelect">
+              <option value="classicCard" selected>1. Clásico Tipo Tarjeta (Blanca → Azul → Roja → Suscrito)</option>
+              <option value="dualBell">2. Barra Dual Con Campanita (YouTube Moderno)</option>
+              <option value="glassNeon">3. Cristal Neón / Glassmorphism</option>
+              <option value="minimalFloat">4. Pulso Minimalista Flotante (Sin fondo pesado)</option>
+              <option value="goldRibbon">5. Cinta Elegante Dorada (Estilo Gala / Bolero-Bachata)</option>
+              <option value="cascadePills">6. Píldoras Independientes en Cascada (3D)</option>
+            </select>
+          </div>
+
+          <div class="field mt-sm">
+            <label for="ctaLangSelect">Idioma de los botones</label>
+            <select id="ctaLangSelect">
+              <option value="es" selected>Español (Me gusta / Te gusta / Suscribirse / Suscrito)</option>
+              <option value="en">Inglés (Like / Liked / Subscribe / Subscribed)</option>
+            </select>
+          </div>
+
+          <button type="button" id="btnTestCta" class="chip-btn mt-sm" style="width: 100%; padding: 9px 10px;">
+            ▶ Probar Animación Ahora
+          </button>
+        </section>
+      </aside>
+
+      <!-- ÁREA DE VISTA PREVIA Y EXPORTACIÓN -->
+      <main class="stage-area">
+        <div class="stage-toolbar">
+          <div class="playback-info">
+            <span class="live-dot" id="liveDot"></span>
+            <span id="playbackStatusText">Listo — Carga un audio para reproducir o exportar</span>
+          </div>
+          <div class="timecode-box">
+            <span id="currentTimecode">00:00</span>
+            <span class="sep">/</span>
+            <span id="totalTimecode">00:00</span>
+          </div>
+        </div>
+
+        <!-- Contenedor del Canvas con proporción exacta 16:9 o 9:16 -->
+        <div class="canvas-viewport">
+          <div id="canvasFrame" class="canvas-frame ratio-horizontal">
+            <canvas id="previewCanvas" width="1920" height="1080"></canvas>
+          </div>
+        </div>
+
+        <!-- Barra de progreso interactiva (Scrubber) con -5s y +5s -->
+        <div class="scrubber-bar">
+          <button type="button" id="btnSkipBack" class="skip-btn" disabled title="Retroceder 5 segundos">
+            ↺ -5s
+          </button>
+          <span id="scrubberCurrent" class="scrubber-time">00:00</span>
+          <input
+            type="range"
+            id="previewScrubber"
+            class="scrubber-slider"
+            min="0"
+            max="100"
+            step="0.05"
+            value="0"
+            disabled
+            aria-label="Línea de tiempo de vista previa"
+          />
+          <span id="scrubberTotal" class="scrubber-time muted">00:00</span>
+          <button type="button" id="btnSkipForward" class="skip-btn" disabled title="Adelantar 5 segundos">
+            +5s ↻
+          </button>
+        </div>
+
+        <!-- Barra de acciones: Vista Previa + Renderizar y Descargar MP4 -->
+        <div class="export-dock">
+          <div class="export-actions">
+            <button type="button" id="btnPreview" class="btn-secondary" disabled>
+              <span id="previewBtnIcon">▶</span>
+              <span id="previewBtnText">Vista Previa</span>
+            </button>
+
+            <button type="button" id="btnExport" class="btn-primary" disabled>
+              <span>🎬</span>
+              <span>Renderizar y Descargar Video (.MP4)</span>
+            </button>
+
+            <button type="button" id="btnCancelExport" class="btn-danger hidden">
+              Cancelar
+            </button>
+          </div>
+
+          <div class="export-meta-row">
+            <label class="toggle-row">
+              <input type="checkbox" id="monitorAudioExport" />
+              <span>Escuchar audio mientras se renderiza</span>
+            </label>
+            <span class="filename-preview">
+              Archivo: <code id="outputFilenameLabel">Mi_Cancion_del_Alma_16x9.mp4</code>
+            </span>
+          </div>
+
+          <!-- Progreso de renderizado -->
+          <div id="progressPanel" class="progress-panel hidden">
+            <div class="progress-head">
+              <span id="progressStatus">Preparando renderizado...</span>
+              <strong id="progressPercent">0%</strong>
+            </div>
+            <div class="progress-track">
+              <div id="progressFill" class="progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div id="alertBox" class="alert-box hidden"></div>
+        </div>
+      </main>
+    </div>
+
+    <!-- MODAL: MIS PROYECTOS GUARDADOS (IndexedDB) -->
+    <div id="projectsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="projectsModalTitle">
+      <div class="modal-card">
+        <div class="modal-header">
+          <div>
+            <h2 id="projectsModalTitle">Mis Proyectos Guardados</h2>
+            <p class="modal-sub">Guardados en tu navegador con audio, imagen, logotipo y configuración completa</p>
+          </div>
+          <button type="button" id="btnCloseProjectsModal" class="modal-close" aria-label="Cerrar">✕</button>
+        </div>
+        <div class="projects-search-bar">
+          <input
+            type="text"
+            id="projectsSearchInput"
+            placeholder="🔍 Buscar proyecto por título, insignia, estilo o fecha..."
+          />
+        </div>
+        <div id="projectsList" class="projects-grid"></div>
+      </div>
+    </div>
+
+    <script src="./projects.js"></script>
+    <script src="./fontPicker.js"></script>
+    <script src="./visualizers.js"></script>
+    <script src="./visualizers_extra.js"></script>
+    <script src="./cta.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>

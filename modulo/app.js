@@ -1,0 +1,2657 @@
+(function () {
+  'use strict';
+
+  // =========================================================================
+  // PALETAS DE COLORES DE ACENTO
+  // =========================================================================
+  const ACCENTS = {
+    gold: {
+      name: 'Dorado cálido',
+      primary: '#f5b841',
+      bright: '#fef08a',
+      deep: '#b45309',
+      glow: 'rgba(245, 184, 65, 0.85)',
+      soft: 'rgba(245, 184, 65, 0.22)',
+      border: 'rgba(245, 184, 65, 0.58)',
+    },
+    pearl: {
+      name: 'Blanco perla',
+      primary: '#f1f5f9',
+      bright: '#ffffff',
+      deep: '#94a3b8',
+      glow: 'rgba(248, 250, 252, 0.85)',
+      soft: 'rgba(241, 245, 249, 0.2)',
+      border: 'rgba(248, 250, 252, 0.58)',
+    },
+    neonBlue: {
+      name: 'Azul neón',
+      primary: '#38bdf8',
+      bright: '#e0f2fe',
+      deep: '#0284c7',
+      glow: 'rgba(56, 189, 248, 0.9)',
+      soft: 'rgba(56, 189, 248, 0.22)',
+      border: 'rgba(56, 189, 248, 0.62)',
+    },
+    emerald: {
+      name: 'Verde esmeralda',
+      primary: '#34d399',
+      bright: '#d1fae5',
+      deep: '#047857',
+      glow: 'rgba(52, 211, 153, 0.88)',
+      soft: 'rgba(52, 211, 153, 0.22)',
+      border: 'rgba(52, 211, 153, 0.6)',
+    },
+  };
+
+  const VISUALIZER_LABELS = window.DBVideoVisualizer.VISUALIZER_SHORT_MAP;
+  const SCRIPT_FONTS = new Set(['Great Vibes', 'Dancing Script', 'Alex Brush', 'Pacifico']);
+
+  // =========================================================================
+  // ESTADO GLOBAL DEL MÓDULO
+  // =========================================================================
+  const state = {
+    currentProjectId: null,
+
+    format: '16:9', // '16:9' | '9:16'
+    quality: '1080', // '1080' | '720'
+    showSafeZoneGuide: true,
+
+    audioBuffer: null,
+    audioBlob: null,
+    audioFileName: '',
+    trimStart: 0,
+    trimEnd: 0,
+
+    bgImage: null,
+    bgImageBlob: null,
+    bgImageName: '',
+    bgPosX: 0, // -100..100
+    bgPosY: 0, // -100..100
+    bgZoom: 100, // 100..250
+    kenBurns: true,
+
+    logoImage: null,
+    logoImageBlob: null,
+    logoImageName: '',
+
+    visualizerStyle: 'classic',
+    waveScale: 100, // 50..200 (%)
+    accentKey: 'gold',
+
+    songTitle: 'Mi Canción del Alma',
+    titleFont: 'Montserrat',
+    titleSize: 100, // 60..160 (%)
+
+    channelName: 'dB del Alma',
+    channelSubtitle: 'Canal Oficial',
+    channelFont: 'Montserrat',
+    channelSize: 100, // 60..160 (%)
+
+    introEffect: 'fade', // 'fade' | 'zoom' | 'slide'
+    introDuration: 2,
+    outroEffect: 'fade', // 'fade' | 'dissolve' | 'zoomOut'
+    outroDuration: 3,
+
+    // Call-to-Action animado (Like y Suscribirse)
+    ctaEnabled: true,
+    ctaStyle: 'classicCard',
+    ctaLang: 'es',
+    manualCtaTestStartSec: null,
+
+    // Reproducción y scrubber
+    isPreviewing: false,
+    previewOffsetSec: 0, // Posición dentro del fragmento [0, trimEnd - trimStart]
+    isScrubbing: false,
+
+    isExporting: false,
+    exportCancelled: false,
+  };
+
+  // Motor del visualizador de 7 estilos
+  const visualizerEngine = new window.DBVideoVisualizer.ReactiveVisualizerEngine();
+
+  // Audio y animación
+  let audioCtx = null;
+  let activeSource = null;
+  let activeAnalyser = null;
+  let activeFreqData = null;
+  let activeTimeData = null;
+  let activeRecorder = null;
+  let playbackStartedAt = 0; // audioCtx.currentTime cuando inició el tramo actual
+  let playbackStartOffset = 0; // offset inicial dentro del fragmento al pulsar Play o seek
+  let activeTrimDuration = 0;
+  let rafId = null;
+  let exportSafetyTimer = null;
+  let idleTime = 0;
+
+  // Referencias al DOM
+  const els = {
+    formatBadge: document.getElementById('formatBadge'),
+    encoderBadge: document.getElementById('encoderBadge'),
+
+    btnSaveProject: document.getElementById('btnSaveProject'),
+    btnOpenProjects: document.getElementById('btnOpenProjects'),
+    projectsCountBadge: document.getElementById('projectsCountBadge'),
+    btnExportProject: document.getElementById('btnExportProject'),
+    importProjectInput: document.getElementById('importProjectInput'),
+    projectsModal: document.getElementById('projectsModal'),
+    btnCloseProjectsModal: document.getElementById('btnCloseProjectsModal'),
+    projectsSearchInput: document.getElementById('projectsSearchInput'),
+    projectsList: document.getElementById('projectsList'),
+
+    btnFormat16x9: document.getElementById('btnFormat16x9'),
+    btnFormat9x16: document.getElementById('btnFormat9x16'),
+    qualitySelect: document.getElementById('qualitySelect'),
+    safeZoneRow: document.getElementById('safeZoneRow'),
+    showSafeZoneGuide: document.getElementById('showSafeZoneGuide'),
+
+    audioInput: document.getElementById('audioInput'),
+    audioFileLabel: document.getElementById('audioFileLabel'),
+    audioMetaLabel: document.getElementById('audioMetaLabel'),
+    waveformBox: document.getElementById('waveformBox'),
+    waveformCanvas: document.getElementById('waveformCanvas'),
+    trimDurationBadge: document.getElementById('trimDurationBadge'),
+    totalDurationLabel: document.getElementById('totalDurationLabel'),
+    btnTrim45: document.getElementById('btnTrim45'),
+    btnTrim60: document.getElementById('btnTrim60'),
+    btnTrimFull: document.getElementById('btnTrimFull'),
+    trimStart: document.getElementById('trimStart'),
+    trimEnd: document.getElementById('trimEnd'),
+    trimStartFmt: document.getElementById('trimStartFmt'),
+    trimEndFmt: document.getElementById('trimEndFmt'),
+
+    bgImageInput: document.getElementById('bgImageInput'),
+    bgImageLabel: document.getElementById('bgImageLabel'),
+    bgPosX: document.getElementById('bgPosX'),
+    bgPosY: document.getElementById('bgPosY'),
+    bgZoom: document.getElementById('bgZoom'),
+    bgPosXVal: document.getElementById('bgPosXVal'),
+    bgPosYVal: document.getElementById('bgPosYVal'),
+    bgZoomVal: document.getElementById('bgZoomVal'),
+    kenBurnsToggle: document.getElementById('kenBurnsToggle'),
+    btnResetBg: document.getElementById('btnResetBg'),
+
+    visualizerStylePicker: document.getElementById('visualizerStylePicker'),
+    waveScaleSlider: document.getElementById('waveScaleSlider'),
+    waveScaleVal: document.getElementById('waveScaleVal'),
+    accentPicker: document.getElementById('accentPicker'),
+
+    songTitleInput: document.getElementById('songTitleInput'),
+    titleFontPicker: document.getElementById('titleFontPicker'),
+    titleSizeSlider: document.getElementById('titleSizeSlider'),
+    titleSizeVal: document.getElementById('titleSizeVal'),
+
+    channelNameInput: document.getElementById('channelNameInput'),
+    channelSubtitleInput: document.getElementById('channelSubtitleInput'),
+    channelFontPicker: document.getElementById('channelFontPicker'),
+    channelSizeSlider: document.getElementById('channelSizeSlider'),
+    channelSizeVal: document.getElementById('channelSizeVal'),
+    logoInput: document.getElementById('logoInput'),
+    logoFileLabel: document.getElementById('logoFileLabel'),
+    btnClearLogo: document.getElementById('btnClearLogo'),
+
+    introEffect: document.getElementById('introEffect'),
+    introDuration: document.getElementById('introDuration'),
+    outroEffect: document.getElementById('outroEffect'),
+    outroDuration: document.getElementById('outroDuration'),
+
+    ctaEnabledToggle: document.getElementById('ctaEnabledToggle'),
+    ctaStyleSelect: document.getElementById('ctaStyleSelect'),
+    ctaLangSelect: document.getElementById('ctaLangSelect'),
+    btnTestCta: document.getElementById('btnTestCta'),
+
+    liveDot: document.getElementById('liveDot'),
+    playbackStatusText: document.getElementById('playbackStatusText'),
+    currentTimecode: document.getElementById('currentTimecode'),
+    totalTimecode: document.getElementById('totalTimecode'),
+    canvasFrame: document.getElementById('canvasFrame'),
+    canvas: document.getElementById('previewCanvas'),
+
+    btnSkipBack: document.getElementById('btnSkipBack'),
+    btnSkipForward: document.getElementById('btnSkipForward'),
+    previewScrubber: document.getElementById('previewScrubber'),
+    scrubberCurrent: document.getElementById('scrubberCurrent'),
+    scrubberTotal: document.getElementById('scrubberTotal'),
+
+    btnPreview: document.getElementById('btnPreview'),
+    previewBtnIcon: document.getElementById('previewBtnIcon'),
+    previewBtnText: document.getElementById('previewBtnText'),
+    btnExport: document.getElementById('btnExport'),
+    btnCancelExport: document.getElementById('btnCancelExport'),
+    monitorAudioExport: document.getElementById('monitorAudioExport'),
+    outputFilenameLabel: document.getElementById('outputFilenameLabel'),
+
+    progressPanel: document.getElementById('progressPanel'),
+    progressStatus: document.getElementById('progressStatus'),
+    progressPercent: document.getElementById('progressPercent'),
+    progressFill: document.getElementById('progressFill'),
+    alertBox: document.getElementById('alertBox'),
+  };
+
+  const ctx = els.canvas.getContext('2d', { alpha: false });
+  let titleFontPickerApi = null;
+  let channelFontPickerApi = null;
+  let visualizerPickerApi = null;
+  let cachedProjectsForModal = [];
+
+  // =========================================================================
+  // UTILIDADES
+  // =========================================================================
+  function formatTime(seconds) {
+    const safe = Math.max(0, Number(seconds) || 0);
+    const mins = Math.floor(safe / 60);
+    const secs = Math.floor(safe % 60);
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+
+  function sanitizeBaseName(title) {
+    return (
+      (title || 'Cancion_dB_del_Alma')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-zA-Z0-9\s_-]/g, '')
+        .trim()
+        .replace(/\s+/g, '_')
+        .slice(0, 60) || 'Cancion_dB_del_Alma'
+    );
+  }
+
+  function sanitizeFilename(title, format) {
+    const base = sanitizeBaseName(title);
+    const suffix = format === '9:16' ? 'Short_9x16' : '16x9';
+    return `${base}_${suffix}.mp4`;
+  }
+
+  function getSelectedDuration() {
+    if (!state.audioBuffer) return 0;
+    return Math.max(0.5, state.trimEnd - state.trimStart);
+  }
+
+  function getTargetDimensions() {
+    const is1080 = state.quality === '1080';
+    if (state.format === '9:16') {
+      return is1080 ? { width: 1080, height: 1920 } : { width: 720, height: 1280 };
+    }
+    return is1080 ? { width: 1920, height: 1080 } : { width: 1280, height: 720 };
+  }
+
+  function showAlert(message, type = 'info') {
+    if (!message) {
+      els.alertBox.className = 'alert-box hidden';
+      els.alertBox.textContent = '';
+      return;
+    }
+    els.alertBox.className = `alert-box ${type}`;
+    els.alertBox.textContent = message;
+  }
+
+  function easeOutCubic(t) {
+    return 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3);
+  }
+
+  function easeInOutQuad(t) {
+    const x = Math.max(0, Math.min(1, t));
+    return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+  }
+
+  function preloadFont(fontKey) {
+    window.DBFontPicker.preloadFont(fontKey);
+  }
+
+  function detectNativeMp4Mime() {
+    if (typeof MediaRecorder === 'undefined') return null;
+    const candidates = [
+      'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+      'video/mp4;codecs=avc1.4d002a,mp4a.40.2',
+      'video/mp4;codecs=avc1,mp4a.40.2',
+      'video/mp4;codecs=h264,aac',
+      'video/mp4',
+    ];
+    for (const mime of candidates) {
+      try {
+        if (MediaRecorder.isTypeSupported(mime)) return mime;
+      } catch {
+        // Ignorar
+      }
+    }
+    return null;
+  }
+
+  function detectFallbackWebmMime() {
+    if (typeof MediaRecorder === 'undefined') return null;
+    const candidates = [
+      'video/webm;codecs=vp9,opus',
+      'video/webm;codecs=vp8,opus',
+      'video/webm',
+    ];
+    for (const mime of candidates) {
+      try {
+        if (MediaRecorder.isTypeSupported(mime)) return mime;
+      } catch {
+        // Ignorar
+      }
+    }
+    return null;
+  }
+
+  function updateEncoderBadge() {
+    const mp4Mime = detectNativeMp4Mime();
+    if (mp4Mime) {
+      els.encoderBadge.textContent = 'MP4 Nativo (H.264 / AAC)';
+      els.encoderBadge.title = `Codec detectado: ${mp4Mime}`;
+    } else if (detectFallbackWebmMime()) {
+      els.encoderBadge.textContent = 'MP4 vía FFmpeg.wasm';
+      els.encoderBadge.title = 'Grabación WebM + conversión automática a MP4 H.264/AAC';
+    } else {
+      els.encoderBadge.textContent = 'Exportador no disponible';
+    }
+  }
+
+  function updateCanvasResolutionAndUI() {
+    const { width, height } = getTargetDimensions();
+    els.canvas.width = width;
+    els.canvas.height = height;
+
+    const isVertical = state.format === '9:16';
+    els.canvasFrame.classList.toggle('ratio-vertical', isVertical);
+    els.canvasFrame.classList.toggle('ratio-horizontal', !isVertical);
+    els.safeZoneRow.style.display = isVertical ? 'inline-flex' : 'none';
+
+    const labelQuality = state.quality === '1080' ? 'Full HD' : 'HD';
+    els.formatBadge.textContent = `${state.format} • ${width}×${height} ${labelQuality}`;
+    els.outputFilenameLabel.textContent = sanitizeFilename(state.songTitle, state.format);
+  }
+
+  function updateScrubberUI(currentSec, totalSec) {
+    const safeTotal = Math.max(0, Number(totalSec) || 0);
+    const safeCurrent = Math.max(0, Math.min(safeTotal, Number(currentSec) || 0));
+
+    els.currentTimecode.textContent = formatTime(safeCurrent);
+    els.totalTimecode.textContent = formatTime(safeTotal);
+    els.scrubberCurrent.textContent = formatTime(safeCurrent);
+    els.scrubberTotal.textContent = formatTime(safeTotal);
+
+    if (!state.isScrubbing) {
+      els.previewScrubber.max = String(safeTotal > 0 ? safeTotal : 100);
+      els.previewScrubber.value = String(safeCurrent);
+    }
+
+    const enabled = Boolean(state.audioBuffer) && !state.isExporting;
+    els.previewScrubber.disabled = !enabled;
+    els.btnSkipBack.disabled = !enabled;
+    els.btnSkipForward.disabled = !enabled;
+  }
+
+  function updateTrimUI() {
+    if (!state.audioBuffer) {
+      els.trimDurationBadge.textContent = 'Duración seleccionada: 00:00';
+      els.totalDurationLabel.textContent = 'Total: 00:00';
+      els.trimStartFmt.textContent = '00:00';
+      els.trimEndFmt.textContent = '00:00';
+      updateScrubberUI(0, 0);
+      return;
+    }
+
+    const total = state.audioBuffer.duration;
+    state.trimStart = Math.max(0, Math.min(state.trimStart, Math.max(0, total - 1)));
+    state.trimEnd = Math.max(state.trimStart + 1, Math.min(state.trimEnd, total));
+
+    els.trimStart.value = state.trimStart.toFixed(1);
+    els.trimEnd.value = state.trimEnd.toFixed(1);
+    els.trimStartFmt.textContent = formatTime(state.trimStart);
+    els.trimEndFmt.textContent = formatTime(state.trimEnd);
+
+    const selectedDur = Math.max(0, state.trimEnd - state.trimStart);
+    state.previewOffsetSec = Math.min(state.previewOffsetSec, selectedDur);
+
+    els.trimDurationBadge.textContent = `Fragmento: ${formatTime(selectedDur)} (${selectedDur.toFixed(1)}s)`;
+    els.totalDurationLabel.textContent = `Total: ${formatTime(total)}`;
+    updateScrubberUI(state.previewOffsetSec, selectedDur);
+    drawWaveformPreview();
+  }
+
+  // =========================================================================
+  // MINI ONDA VISUAL PARA AYUDAR A RECORTAR Y UBICAR EL PLAYHEAD
+  // =========================================================================
+  function drawWaveformPreview() {
+    if (!state.audioBuffer) return;
+    const wfCanvas = els.waveformCanvas;
+    const wCtx = wfCanvas.getContext('2d');
+    const W = wfCanvas.width;
+    const H = wfCanvas.height;
+    const accent = ACCENTS[state.accentKey] || ACCENTS.gold;
+
+    wCtx.clearRect(0, 0, W, H);
+    wCtx.fillStyle = '#0c0b0a';
+    wCtx.fillRect(0, 0, W, H);
+
+    const data = state.audioBuffer.getChannelData(0);
+    const totalDur = state.audioBuffer.duration;
+    const startRatio = state.trimStart / totalDur;
+    const endRatio = state.trimEnd / totalDur;
+
+    // Resaltar zona seleccionada
+    wCtx.fillStyle = accent.soft;
+    wCtx.fillRect(startRatio * W, 0, (endRatio - startRatio) * W, H);
+
+    const bars = 90;
+    const step = Math.max(1, Math.floor(data.length / bars));
+    const barW = W / bars;
+
+    for (let i = 0; i < bars; i++) {
+      let peak = 0;
+      const offset = i * step;
+      for (let j = 0; j < step; j += 12) {
+        const v = Math.abs(data[offset + j] || 0);
+        if (v > peak) peak = v;
+      }
+      const x = i * barW;
+      const ratio = i / bars;
+      const inRange = ratio >= startRatio && ratio <= endRatio;
+      const barH = Math.max(4, peak * (H - 10));
+      wCtx.fillStyle = inRange ? accent.primary : 'rgba(255,255,255,0.22)';
+      wCtx.fillRect(x + 1, (H - barH) / 2, Math.max(1.5, barW - 2), barH);
+    }
+
+    // Marcadores de inicio y fin
+    wCtx.fillStyle = accent.bright;
+    wCtx.fillRect(startRatio * W, 0, 2, H);
+    wCtx.fillRect(Math.min(W - 2, endRatio * W), 0, 2, H);
+
+    // Línea de posición actual (playhead)
+    const playheadAbs = state.trimStart + state.previewOffsetSec;
+    const playRatio = Math.max(0, Math.min(1, playheadAbs / totalDur));
+    wCtx.fillStyle = '#ffffff';
+    wCtx.fillRect(playRatio * W, 0, 1.5, H);
+  }
+
+  // =========================================================================
+  // MOTOR DE AUDIO (DECODIFICACIÓN + ANALYSER REACTIVO)
+  // =========================================================================
+  async function ensureAudioContext() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!audioCtx || audioCtx.state === 'closed') {
+      audioCtx = new AC();
+    }
+    if (audioCtx.state === 'suspended') {
+      await audioCtx.resume();
+    }
+    return audioCtx;
+  }
+
+  function createReactiveAnalyser(ac) {
+    const analyser = ac.createAnalyser();
+    // Alta resolución y respuesta rápida para bongó, güira y melodía del requinto
+    analyser.fftSize = 2048;
+    analyser.smoothingTimeConstant = 0.52;
+    analyser.minDecibels = -85;
+    analyser.maxDecibels = -18;
+    return analyser;
+  }
+
+  async function loadAudioFromBlob(blob, fileName, preserveTrim = false) {
+    stopPlayback(false);
+    showAlert('Decodificando archivo de audio...', 'info');
+    els.audioFileLabel.textContent = fileName || 'Audio cargado';
+    els.audioMetaLabel.textContent = 'Analizando frecuencias...';
+
+    const arrayBuffer = await blob.arrayBuffer();
+    const ac = await ensureAudioContext();
+    const decoded = await ac.decodeAudioData(arrayBuffer.slice(0));
+
+    state.audioBuffer = decoded;
+    state.audioBlob = blob;
+    state.audioFileName = fileName || 'audio.mp3';
+
+    if (!preserveTrim) {
+      state.trimStart = 0;
+      state.trimEnd = decoded.duration;
+      state.previewOffsetSec = 0;
+
+      if (state.songTitle === 'Mi Canción del Alma' || !state.songTitle.trim()) {
+        const cleanName = state.audioFileName
+          .replace(/\.[^/.]+$/, '')
+          .replace(/[_-]+/g, ' ')
+          .trim()
+          .slice(0, 80);
+        if (cleanName) {
+          state.songTitle = cleanName;
+          els.songTitleInput.value = cleanName;
+          els.outputFilenameLabel.textContent = sanitizeFilename(state.songTitle, state.format);
+        }
+      }
+    }
+
+    els.audioMetaLabel.textContent = `${formatTime(decoded.duration)} • ${(
+      decoded.sampleRate / 1000
+    ).toFixed(1)} kHz`;
+    els.waveformBox.classList.remove('hidden');
+
+    els.trimStart.disabled = false;
+    els.trimEnd.disabled = false;
+    els.trimStart.max = decoded.duration.toFixed(1);
+    els.trimEnd.max = decoded.duration.toFixed(1);
+    els.btnTrim45.disabled = false;
+    els.btnTrim60.disabled = false;
+    els.btnTrimFull.disabled = false;
+    els.btnPreview.disabled = false;
+    els.btnExport.disabled = false;
+
+    updateTrimUI();
+    setPlaybackStatus('Audio listo — Pulsa "Vista Previa" o mueve la barra para probar', 'idle');
+    showAlert('', 'info');
+  }
+
+  async function handleAudioFile(file) {
+    if (!file) return;
+    try {
+      await loadAudioFromBlob(file, file.name, false);
+    } catch (err) {
+      console.error(err);
+      showAlert(
+        'No se pudo decodificar este archivo de audio. Prueba con un MP3, WAV u OGG estándar.',
+        'error'
+      );
+      els.audioMetaLabel.textContent = 'Error al cargar audio';
+    }
+  }
+
+  function loadImageFromBlob(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('No se pudo leer la imagen.'));
+        img.src = reader.result;
+      };
+      reader.onerror = () => reject(new Error('Error leyendo el archivo de imagen.'));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  // =========================================================================
+  // COMPOSICIÓN VISUAL EN TIEMPO REAL (HTML5 CANVAS)
+  // =========================================================================
+  function wrapCanvasText(context, text, maxWidth, maxLines) {
+    const words = (text || '').trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0) return [''];
+    const lines = [];
+    let current = words[0];
+
+    for (let i = 1; i < words.length; i++) {
+      const candidate = `${current} ${words[i]}`;
+      if (context.measureText(candidate).width <= maxWidth) {
+        current = candidate;
+      } else {
+        lines.push(current);
+        current = words[i];
+        if (lines.length === maxLines - 1) break;
+      }
+    }
+    lines.push(current);
+    return lines.slice(0, maxLines);
+  }
+
+  function drawRoundedRect(context, x, y, w, h, r) {
+    const radius = Math.min(r, w / 2, h / 2);
+    context.beginPath();
+    context.moveTo(x + radius, y);
+    context.arcTo(x + w, y, x + w, y + h, radius);
+    context.arcTo(x + w, y + h, x, y + h, radius);
+    context.arcTo(x, y + h, x, y, radius);
+    context.arcTo(x, y, x + w, y, radius);
+    context.closePath();
+  }
+
+  function renderFrame(elapsedSec, totalDurSec, isExporting) {
+    const W = els.canvas.width;
+    const H = els.canvas.height;
+    const isVertical = state.format === '9:16';
+    const accent = ACCENTS[state.accentKey] || ACCENTS.gold;
+    const barCount = isVertical
+      ? window.DBVideoVisualizer.BAR_COUNT_9_16
+      : window.DBVideoVisualizer.BAR_COUNT_16_9;
+    const isActiveAudio = state.isPreviewing || state.isExporting;
+    const animTime = isActiveAudio ? elapsedSec : idleTime;
+    const progress = totalDurSec > 0 ? Math.max(0, Math.min(1, elapsedSec / totalDurSec)) : 0;
+
+    // Análisis de frecuencias + forma de onda en tiempo real
+    const energy = visualizerEngine.sampleAudio(
+      barCount,
+      isActiveAudio,
+      activeAnalyser,
+      activeFreqData,
+      activeTimeData,
+      animTime
+    );
+
+    // Calcular transformaciones de Intro y Outro
+    let curtainAlpha = 0;
+    let sceneScale = 1;
+    let hudAlpha = 1;
+    let hudOffsetY = 0;
+
+    if ((isActiveAudio || state.previewOffsetSec > 0) && totalDurSec > 0) {
+      const introDur = Math.min(state.introDuration, totalDurSec * 0.45);
+      const outroDur = Math.min(state.outroDuration, totalDurSec * 0.45);
+
+      if (introDur > 0 && elapsedSec < introDur && isActiveAudio) {
+        const p = easeOutCubic(elapsedSec / introDur);
+        if (state.introEffect === 'fade') {
+          curtainAlpha = Math.max(curtainAlpha, 1 - p);
+        } else if (state.introEffect === 'zoom') {
+          sceneScale *= 1.14 - 0.14 * p;
+          curtainAlpha = Math.max(curtainAlpha, (1 - p) * 0.7);
+        } else if (state.introEffect === 'slide') {
+          hudOffsetY += (1 - p) * (H * 0.08);
+          hudAlpha *= p;
+          curtainAlpha = Math.max(curtainAlpha, (1 - p) * 0.55);
+        }
+      }
+
+      const remaining = totalDurSec - elapsedSec;
+      if (outroDur > 0 && remaining < outroDur && isActiveAudio) {
+        const p = easeInOutQuad(1 - remaining / outroDur);
+        if (state.outroEffect === 'fade') {
+          curtainAlpha = Math.max(curtainAlpha, p);
+        } else if (state.outroEffect === 'dissolve') {
+          hudAlpha *= 1 - p;
+          curtainAlpha = Math.max(curtainAlpha, p * 0.92);
+        } else if (state.outroEffect === 'zoomOut') {
+          sceneScale *= 1 - 0.08 * p;
+          hudAlpha *= 1 - p * 0.8;
+          curtainAlpha = Math.max(curtainAlpha, p * 0.95);
+        }
+      }
+    }
+
+    ctx.save();
+    ctx.fillStyle = '#050505';
+    ctx.fillRect(0, 0, W, H);
+
+    // =====================================================================
+    // 1. FONDO + KEN BURNS + POSICIÓN X/Y + ZOOM
+    // =====================================================================
+    ctx.save();
+    ctx.translate(W / 2, H / 2);
+    ctx.scale(sceneScale, sceneScale);
+    ctx.translate(-W / 2, -H / 2);
+
+    if (state.bgImage) {
+      const img = state.bgImage;
+      const coverScale = Math.max(W / img.width, H / img.height);
+      const userZoom = state.bgZoom / 100;
+      const kbZoom = state.kenBurns ? 1 + (totalDurSec > 0 ? progress * 0.075 : 0.025) : 1;
+      const kbDriftX = state.kenBurns && totalDurSec > 0 ? (progress - 0.5) * W * 0.03 : 0;
+
+      const finalScale = coverScale * userZoom * kbZoom;
+      const drawW = img.width * finalScale;
+      const drawH = img.height * finalScale;
+
+      const maxPanX = Math.max(W * 0.25, (drawW - W) / 2);
+      const maxPanY = Math.max(H * 0.25, (drawH - H) / 2);
+      const panX = (state.bgPosX / 100) * maxPanX + kbDriftX;
+      const panY = (state.bgPosY / 100) * maxPanY;
+
+      const drawX = (W - drawW) / 2 + panX;
+      const drawY = (H - drawH) / 2 + panY;
+
+      ctx.drawImage(img, drawX, drawY, drawW, drawH);
+    } else {
+      const bgGrad = ctx.createLinearGradient(0, 0, W, H);
+      bgGrad.addColorStop(0, '#16110e');
+      bgGrad.addColorStop(0.5, '#0d0b0a');
+      bgGrad.addColorStop(1, '#18120e');
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, W, H);
+
+      const glowRadius = Math.max(W, H) * (0.48 + energy.bassEnergy * 0.16);
+      const halo = ctx.createRadialGradient(
+        W * 0.5,
+        isVertical ? H * 0.42 : H * 0.45,
+        10,
+        W * 0.5,
+        isVertical ? H * 0.42 : H * 0.45,
+        glowRadius
+      );
+      halo.addColorStop(0, accent.soft);
+      halo.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = halo;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // Viñeteado oscuro cinematográfico
+    const vignette = ctx.createRadialGradient(
+      W * 0.5,
+      H * 0.46,
+      Math.min(W, H) * 0.22,
+      W * 0.5,
+      H * 0.5,
+      Math.max(W, H) * 0.78
+    );
+    vignette.addColorStop(0, 'rgba(0, 0, 0, 0.06)');
+    vignette.addColorStop(0.65, 'rgba(0, 0, 0, 0.38)');
+    vignette.addColorStop(1, 'rgba(0, 0, 0, 0.78)');
+    ctx.fillStyle = vignette;
+    ctx.fillRect(0, 0, W, H);
+
+    const bottomScrim = ctx.createLinearGradient(0, H * 0.45, 0, H);
+    bottomScrim.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    bottomScrim.addColorStop(0.52, 'rgba(0, 0, 0, 0.52)');
+    bottomScrim.addColorStop(1, 'rgba(0, 0, 0, 0.86)');
+    ctx.fillStyle = bottomScrim;
+    ctx.fillRect(0, H * 0.45, W, H * 0.55);
+
+    ctx.restore();
+
+    // =====================================================================
+    // 2. HUD: VISUALIZADOR (7 ESTILOS + ESCALA 50%-200%) + TÍTULO + INSIGNIA
+    // =====================================================================
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, hudAlpha));
+    ctx.translate(0, hudOffsetY);
+
+    const padX = isVertical ? W * 0.08 : W * 0.06;
+    const vizWidth = isVertical ? W * 0.84 : W * 0.88;
+    const vizX = (W - vizWidth) / 2;
+
+    // Altura controlada por el deslizador "Tamaño / Altura de las Ondas" (50%..200%)
+    const waveFactor = (state.waveScale || 100) / 100;
+    const baseVizH = isVertical ? H * 0.145 : H * 0.21;
+    const vizMaxH = Math.min(isVertical ? H * 0.34 : H * 0.44, baseVizH * waveFactor);
+    const vizBaselineY = isVertical ? H * 0.745 : H * 0.895;
+
+    visualizerEngine.draw(ctx, {
+      style: state.visualizerStyle,
+      W,
+      H,
+      vizX,
+      vizWidth,
+      vizBaselineY,
+      vizMaxH,
+      barCount,
+      accent,
+      energy,
+      timeSec: animTime,
+    });
+
+    // =====================================================================
+    // 3. TÍTULO DE LA CANCIÓN (FUENTE + TAMAÑO PERSONALIZABLES, SIN toUpperCase)
+    // =====================================================================
+    const titleText = (state.songTitle || '').trim() || 'Sin título';
+    const titleFontStack = window.DBFontPicker.buildFontStack(state.titleFont);
+    const isScriptTitle = SCRIPT_FONTS.has(state.titleFont);
+    const titleScale = (state.titleSize || 100) / 100;
+    const baseTitlePx = isVertical ? W * 0.058 : H * 0.056;
+    const titleFontSize = Math.round(baseTitlePx * titleScale * (isScriptTitle ? 1.22 : 1));
+    const titleWeight = isScriptTitle ? 700 : 800;
+
+    // Mantener el título cómodamente encima del visualizador sin salirse del borde superior
+    const desiredTitleBottomY = vizBaselineY - vizMaxH - (isVertical ? H * 0.032 : H * 0.025);
+    const minTitleBottomY = isVertical ? H * 0.28 : H * 0.24;
+    const safeTitleBottomY = Math.max(minTitleBottomY, desiredTitleBottomY);
+
+    ctx.save();
+    ctx.font = `${titleWeight} ${titleFontSize}px ${titleFontStack}`;
+    ctx.fillStyle = '#ffffff';
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+    ctx.shadowBlur = 22;
+    ctx.shadowOffsetY = 4;
+
+    if (isVertical) {
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      const lines = wrapCanvasText(ctx, titleText, vizWidth, 2);
+      const lineStep = titleFontSize * 1.18;
+
+      const ruleW = Math.min(vizWidth * 0.35, 180);
+      ctx.save();
+      ctx.fillStyle = accent.primary;
+      ctx.shadowColor = accent.glow;
+      ctx.shadowBlur = 12;
+      drawRoundedRect(ctx, (W - ruleW) / 2, safeTitleBottomY + 10, ruleW, 4, 2);
+      ctx.fill();
+      ctx.restore();
+
+      lines.forEach((line, idx) => {
+        const yPos = safeTitleBottomY - (lines.length - 1 - idx) * lineStep;
+        ctx.fillText(line, W / 2, yPos);
+      });
+    } else {
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'bottom';
+      const maxTitleW = vizWidth * 0.62;
+      const lines = wrapCanvasText(ctx, titleText, maxTitleW, 2);
+      const lineStep = titleFontSize * 1.16;
+
+      const tagSize = Math.round(H * 0.017);
+      ctx.save();
+      ctx.font = `700 ${tagSize}px "Montserrat", sans-serif`;
+      ctx.fillStyle = accent.primary;
+      ctx.shadowBlur = 10;
+      ctx.fillText('●  Audio Oficial', vizX, safeTitleBottomY - lines.length * lineStep - 4);
+      ctx.restore();
+
+      lines.forEach((line, idx) => {
+        const yPos = safeTitleBottomY - (lines.length - 1 - idx) * lineStep;
+        ctx.fillText(line, vizX, yPos);
+      });
+    }
+    ctx.restore();
+
+    // =====================================================================
+    // 4. INSIGNIA / CANAL + CALL-TO-ACTION EMERGIENDO DESDE DETRÁS
+    // =====================================================================
+    const channelText = (state.channelName || '').trim() || 'dB del Alma';
+    const channelSubtitle = (state.channelSubtitle || '').trim() || 'Canal Oficial';
+
+    const badgeLayout = computeBadgeLayout(ctx, {
+      W,
+      H,
+      isVertical,
+      vizX,
+      vizWidth,
+      vizBaselineY,
+      vizMaxH,
+      padX,
+      channelText,
+      channelSubtitle,
+    });
+
+    // Calcular si corresponde mostrar la animación Like y Suscribirse (00:20, casi al final, o prueba manual)
+    let manualTestAgeSec = null;
+    if (state.manualCtaTestStartSec !== null) {
+      manualTestAgeSec = performance.now() / 1000 - state.manualCtaTestStartSec;
+      if (manualTestAgeSec > window.DBVideoCTA.CTA_DURATION) {
+        state.manualCtaTestStartSec = null;
+        manualTestAgeSec = null;
+      }
+    }
+
+    const ctaLocalT = window.DBVideoCTA.getActiveLocalTime({
+      enabled: state.ctaEnabled,
+      elapsedSec,
+      totalDurSec,
+      outroDuration: state.outroDuration,
+      isActiveAudio,
+      isExporting,
+      manualTestAgeSec,
+    });
+
+    // Dibujar primero el Call-to-Action (detrás de la cápsula de la insignia) para que emerja desde abajo
+    if (ctaLocalT !== null) {
+      window.DBVideoCTA.drawAnimatedCTA(ctx, {
+        localT: ctaLocalT,
+        style: state.ctaStyle,
+        lang: state.ctaLang,
+        badgeRect: {
+          pillX: badgeLayout.pillX,
+          pillY: badgeLayout.pillY,
+          pillW: badgeLayout.pillW,
+          pillH: badgeLayout.pillH,
+        },
+        W,
+        H,
+        isVertical,
+        accent,
+      });
+    }
+
+    // Dibujar la cápsula de la insignia encima
+    drawChannelBadge(ctx, {
+      ...badgeLayout,
+      channelText,
+      channelSubtitle,
+      accent,
+      bassEnergy: energy.bassEnergy,
+      animTime,
+    });
+
+    ctx.restore(); // Fin HUD
+
+    // =====================================================================
+    // 5. TELÓN DE INTRO / OUTRO
+    // =====================================================================
+    if (curtainAlpha > 0.004) {
+      ctx.fillStyle = `rgba(0, 0, 0, ${Math.min(1, curtainAlpha)})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // =====================================================================
+    // 6. GUÍA VISUAL DE ZONA SEGURA SHORTS (SOLO EN VISTA PREVIA)
+    // =====================================================================
+    if (isVertical && state.showSafeZoneGuide && !isExporting) {
+      drawShortsSafeZoneOverlay(ctx, W, H);
+    }
+
+    ctx.restore();
+  }
+
+  function computeBadgeLayout(context, cfg) {
+    const {
+      W,
+      H,
+      isVertical,
+      vizX,
+      vizWidth,
+      vizBaselineY,
+      vizMaxH,
+      padX,
+      channelText,
+      channelSubtitle,
+    } = cfg;
+
+    const channelFontStack = window.DBFontPicker.buildFontStack(state.channelFont);
+    const isScriptChannel = SCRIPT_FONTS.has(state.channelFont);
+    const sizeScale = (state.channelSize || 100) / 100;
+    const basePx = isVertical ? W * 0.032 : H * 0.028;
+    const fontSize = Math.round(basePx * sizeScale * (isScriptChannel ? 1.24 : 1));
+    const subSize = Math.max(10, Math.round(basePx * sizeScale * 0.56));
+    const hasLogo = Boolean(state.logoImage);
+    const avatarSize = Math.round(basePx * sizeScale * 1.95);
+    const padInnerX = Math.round(basePx * sizeScale * 0.8);
+    const padInnerY = Math.round(basePx * sizeScale * 0.48);
+
+    context.save();
+    context.font = `700 ${fontSize}px ${channelFontStack}`;
+    const mainTextW = context.measureText(channelText).width;
+    context.font = `600 ${subSize}px "Montserrat", "Plus Jakarta Sans", sans-serif`;
+    const subTextW = context.measureText(channelSubtitle).width;
+    context.restore();
+
+    const contentTextW = Math.max(mainTextW, subTextW);
+    const pillH = Math.max(avatarSize + padInnerY * 1.2, fontSize + subSize + padInnerY * 2.15);
+    const circleDiameter = hasLogo ? avatarSize : Math.round(basePx * sizeScale * 1.45);
+    const gapAfterCircle = Math.round(basePx * sizeScale * 0.55);
+    const pillW = padInnerX * 2 + circleDiameter + gapAfterCircle + contentTextW;
+
+    const pillX = isVertical ? W - padX - pillW : vizX + vizWidth - pillW;
+    // En 16:9 reservamos espacio limpio justo debajo de la insignia y encima de las ondas
+    // para que el CTA animado baje sin tapar ni la insignia ni el visualizador
+    const ctaClearance = !isVertical && state.ctaEnabled ? Math.round(pillH * 0.96) : 0;
+    const desiredPillY = isVertical
+      ? H * 0.065
+      : vizBaselineY - vizMaxH - pillH - H * 0.025 - ctaClearance;
+    const pillY = isVertical ? desiredPillY : Math.max(H * 0.06, desiredPillY);
+
+    return {
+      channelFontStack,
+      basePx,
+      fontSize,
+      subSize,
+      subTextW,
+      hasLogo,
+      padInnerX,
+      pillH,
+      pillW,
+      pillX,
+      pillY,
+      circleDiameter,
+      gapAfterCircle,
+    };
+  }
+
+  function drawChannelBadge(context, cfg) {
+    const {
+      channelFontStack,
+      basePx,
+      fontSize,
+      subSize,
+      subTextW,
+      hasLogo,
+      padInnerX,
+      pillH,
+      pillW,
+      pillX,
+      pillY,
+      circleDiameter,
+      gapAfterCircle,
+      channelText,
+      channelSubtitle,
+      accent,
+      bassEnergy,
+      animTime,
+    } = cfg;
+
+    context.save();
+
+    // Cápsula glassmorphic oscura + borde de acento reactivo
+    context.save();
+    context.fillStyle = 'rgba(12, 10, 9, 0.74)';
+    context.strokeStyle = accent.border;
+    context.lineWidth = Math.max(1.5, basePx * 0.065);
+    context.shadowColor = accent.glow;
+    context.shadowBlur = 10 + bassEnergy * 16;
+    drawRoundedRect(context, pillX, pillY, pillW, pillH, pillH / 2);
+    context.fill();
+    context.stroke();
+    context.restore();
+
+    const centerY = pillY + pillH / 2;
+    const circleRadius = circleDiameter / 2;
+    const cx = pillX + padInnerX + circleRadius;
+    const textStartX = pillX + padInnerX + circleDiameter + gapAfterCircle;
+
+    // 1) Interior del círculo (Logotipo cargado o emblema musical ♪)
+    if (hasLogo && state.logoImage) {
+      context.save();
+      context.beginPath();
+      context.arc(cx, centerY, circleRadius, 0, Math.PI * 2);
+      context.closePath();
+      context.clip();
+      const img = state.logoImage;
+      const scale = Math.max(circleDiameter / img.width, circleDiameter / img.height);
+      const dw = img.width * scale;
+      const dh = img.height * scale;
+      context.drawImage(img, cx - dw / 2, centerY - dh / 2, dw, dh);
+      context.restore();
+    } else {
+      context.save();
+      const emblemGrad = context.createLinearGradient(
+        cx - circleRadius,
+        centerY - circleRadius,
+        cx + circleRadius,
+        centerY + circleRadius
+      );
+      emblemGrad.addColorStop(0, accent.bright);
+      emblemGrad.addColorStop(1, accent.deep);
+      context.fillStyle = emblemGrad;
+      context.beginPath();
+      context.arc(cx, centerY, circleRadius, 0, Math.PI * 2);
+      context.fill();
+
+      context.fillStyle = '#0c0a09';
+      context.font = `800 ${Math.round(circleRadius * 1.15)}px "Montserrat", sans-serif`;
+      context.textAlign = 'center';
+      context.textBaseline = 'middle';
+      context.fillText('♪', cx, centerY + 1);
+      context.restore();
+    }
+
+    // 2) Borde circular base + ANIMACIÓN DE HAZ DE LUZ GIRATORIO (Border Beam / Light Sweep)
+    context.save();
+    context.strokeStyle = accent.border;
+    context.lineWidth = Math.max(1.8, circleRadius * 0.08);
+    context.beginPath();
+    context.arc(cx, centerY, circleRadius + 1, 0, Math.PI * 2);
+    context.stroke();
+
+    // Ciclo periódico de 3.2 segundos: el haz de luz recorre los 360° suavemente con brillo intenso
+    const beamCycle = 3.2;
+    const beamPhase = (animTime % beamCycle) / beamCycle; // 0..1
+    const beamActiveWindow = 0.72; // 72% del ciclo recorriendo, 28% pausa suave
+    if (beamPhase < beamActiveWindow) {
+      const p = easeInOutQuad(beamPhase / beamActiveWindow);
+      const headAngle = -Math.PI / 2 + p * Math.PI * 2;
+      const arcSpan = Math.PI * 0.58;
+      const beamAlpha = Math.sin((beamPhase / beamActiveWindow) * Math.PI); // Entrada y salida suave
+
+      // Estela brillante dividida en segmentos para degradado perfecto a lo largo del arco
+      const segments = 12;
+      for (let s = 0; s < segments; s++) {
+        const segT0 = s / segments;
+        const segT1 = (s + 1) / segments;
+        const a0 = headAngle - arcSpan * (1 - segT0);
+        const a1 = headAngle - arcSpan * (1 - segT1);
+
+        context.save();
+        context.strokeStyle = segT1 > 0.78 ? '#ffffff' : accent.bright;
+        context.globalAlpha *= beamAlpha * Math.pow(segT1, 1.7);
+        context.lineWidth = Math.max(2.6, circleRadius * 0.13) * (0.55 + segT1 * 0.65);
+        context.lineCap = 'round';
+        context.shadowColor = segT1 > 0.75 ? '#ffffff' : accent.glow;
+        context.shadowBlur = 12 + segT1 * 14;
+        context.beginPath();
+        context.arc(cx, centerY, circleRadius + 1.2, a0, a1);
+        context.stroke();
+        context.restore();
+      }
+
+      // Punto luminoso líder (spark)
+      const tipX = cx + Math.cos(headAngle) * (circleRadius + 1.2);
+      const tipY = centerY + Math.sin(headAngle) * (circleRadius + 1.2);
+      context.save();
+      context.globalAlpha *= beamAlpha;
+      context.fillStyle = '#ffffff';
+      context.shadowColor = accent.glow;
+      context.shadowBlur = 16;
+      context.beginPath();
+      context.arc(tipX, tipY, Math.max(2.2, circleRadius * 0.11), 0, Math.PI * 2);
+      context.fill();
+      context.restore();
+    }
+    context.restore();
+
+    // 3) Nombre del canal (RESPETA EXACTAMENTE MAYÚSCULAS Y MINÚSCULAS, ej. "dB del Alma")
+    context.textAlign = 'left';
+    context.textBaseline = 'middle';
+    context.fillStyle = '#ffffff';
+    context.font = `700 ${fontSize}px ${channelFontStack}`;
+    context.shadowColor = 'rgba(0, 0, 0, 0.7)';
+    context.shadowBlur = 10;
+    context.fillText(channelText, textStartX, centerY - subSize * 0.42);
+
+    // 4) Subtítulo ("Canal Oficial") con DESTELLO / SHIMMER LUMINOSO PERIÓDICO
+    const subY = centerY + Math.max(fontSize * 0.5, subSize * 0.92);
+    context.save();
+    context.font = `600 ${subSize}px "Montserrat", "Plus Jakarta Sans", sans-serif`;
+
+    // Ciclo de destello cada 3.6 segundos
+    const shimmerCycle = 3.6;
+    const shimmerPhase = (animTime % shimmerCycle) / shimmerCycle;
+    const shimmerWindow = 0.42;
+
+    if (shimmerPhase < shimmerWindow && subTextW > 4) {
+      const sp = shimmerPhase / shimmerWindow; // 0..1
+      const sweepX = textStartX - subTextW * 0.35 + sp * (subTextW * 1.7);
+      const bandHalf = Math.max(24, subTextW * 0.28);
+
+      const shimmerGrad = context.createLinearGradient(
+        sweepX - bandHalf,
+        subY,
+        sweepX + bandHalf,
+        subY
+      );
+      shimmerGrad.addColorStop(0, accent.primary);
+      shimmerGrad.addColorStop(0.35, accent.bright);
+      shimmerGrad.addColorStop(0.5, '#ffffff');
+      shimmerGrad.addColorStop(0.65, accent.bright);
+      shimmerGrad.addColorStop(1, accent.primary);
+
+      context.fillStyle = shimmerGrad;
+      context.shadowColor = '#ffffff';
+      context.shadowBlur = 8 + Math.sin(sp * Math.PI) * 14;
+      context.fillText(channelSubtitle, textStartX, subY);
+    } else {
+      context.fillStyle = accent.primary;
+      context.shadowColor = accent.glow;
+      context.shadowBlur = 6;
+      context.fillText(channelSubtitle, textStartX, subY);
+    }
+    context.restore();
+
+    context.restore();
+  }
+
+  function drawShortsSafeZoneOverlay(context, W, H) {
+    context.save();
+    const bottomSafeY = H * 0.78;
+    const rightSafeX = W * 0.86;
+
+    context.fillStyle = 'rgba(239, 68, 68, 0.14)';
+    context.fillRect(0, bottomSafeY, W, H - bottomSafeY);
+    context.fillRect(rightSafeX, H * 0.45, W - rightSafeX, bottomSafeY - H * 0.45);
+
+    context.setLineDash([12, 8]);
+    context.strokeStyle = 'rgba(252, 165, 165, 0.75)';
+    context.lineWidth = 2.5;
+    context.beginPath();
+    context.moveTo(0, bottomSafeY);
+    context.lineTo(W, bottomSafeY);
+    context.stroke();
+
+    context.fillStyle = 'rgba(254, 226, 226, 0.9)';
+    context.font = `700 ${Math.round(W * 0.026)}px "Montserrat", sans-serif`;
+    context.textAlign = 'center';
+    context.fillText(
+      'Zona de botones YouTube Shorts / TikTok (esta guía NO sale en el video)',
+      W / 2,
+      bottomSafeY + H * 0.045
+    );
+    context.restore();
+  }
+
+  // =========================================================================
+  // BUCLE DE RENDERIZADO EN REPOSO / VISTA PREVIA
+  // =========================================================================
+  function startRenderLoop() {
+    let lastTs = performance.now();
+    let lastWaveformTick = 0;
+
+    function tick(now) {
+      const dt = Math.min(0.1, (now - lastTs) / 1000);
+      lastTs = now;
+      idleTime += dt;
+
+      if (!state.isExporting) {
+        const selectedDur = getSelectedDuration();
+        if (state.isPreviewing && audioCtx) {
+          const elapsed = Math.max(0, playbackStartOffset + (audioCtx.currentTime - playbackStartedAt));
+          state.previewOffsetSec = Math.min(elapsed, activeTrimDuration);
+          updateScrubberUI(state.previewOffsetSec, activeTrimDuration);
+          renderFrame(state.previewOffsetSec, activeTrimDuration, false);
+
+          if (now - lastWaveformTick > 140) {
+            drawWaveformPreview();
+            lastWaveformTick = now;
+          }
+
+          if (elapsed >= activeTrimDuration) {
+            stopPlayback(true);
+          }
+        } else {
+          renderFrame(state.previewOffsetSec, selectedDur, false);
+        }
+      }
+
+      rafId = requestAnimationFrame(tick);
+    }
+
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(tick);
+  }
+
+  // =========================================================================
+  // VISTA PREVIA EN VIVO + SEEK INTERACTIVO (SCRUBBER / -5s / +5s)
+  // =========================================================================
+  function setPlaybackStatus(text, mode) {
+    els.playbackStatusText.textContent = text;
+    els.liveDot.className = 'live-dot';
+    if (mode === 'playing') els.liveDot.classList.add('playing');
+    if (mode === 'recording') els.liveDot.classList.add('recording');
+  }
+
+  async function startPreview(fromOffsetSec) {
+    if (!state.audioBuffer || state.isExporting) return;
+
+    const totalDur = getSelectedDuration();
+    let startOffset =
+      typeof fromOffsetSec === 'number' ? fromOffsetSec : state.previewOffsetSec;
+    if (startOffset >= totalDur - 0.15 || startOffset < 0) {
+      startOffset = 0;
+    }
+
+    stopPlayback(false);
+
+    const ac = await ensureAudioContext();
+    activeTrimDuration = totalDur;
+    const remaining = Math.max(0.1, totalDur - startOffset);
+
+    const source = ac.createBufferSource();
+    source.buffer = state.audioBuffer;
+
+    const analyser = createReactiveAnalyser(ac);
+    const gainNode = ac.createGain();
+    const now = ac.currentTime;
+    const introDur = Math.min(state.introDuration, totalDur * 0.4);
+    const outroDur = Math.min(state.outroDuration, totalDur * 0.4);
+
+    // Calcular ganancia inicial respetando si estamos en medio del Intro o del Outro
+    const initialGain =
+      introDur > 0 && startOffset < introDur * 0.65
+        ? Math.max(0.01, startOffset / (introDur * 0.65))
+        : 1;
+    gainNode.gain.setValueAtTime(initialGain, now);
+    if (introDur > 0 && startOffset < introDur * 0.65) {
+      gainNode.gain.linearRampToValueAtTime(1, now + (introDur * 0.65 - startOffset));
+    }
+    const timeToOutro = totalDur - outroDur - startOffset;
+    if (outroDur > 0) {
+      if (timeToOutro > 0) {
+        gainNode.gain.setValueAtTime(1, now + timeToOutro);
+        gainNode.gain.linearRampToValueAtTime(0.001, now + remaining);
+      } else {
+        gainNode.gain.linearRampToValueAtTime(0.001, now + remaining);
+      }
+    }
+
+    source.connect(analyser);
+    analyser.connect(gainNode);
+    gainNode.connect(ac.destination);
+
+    activeSource = source;
+    activeAnalyser = analyser;
+    activeFreqData = new Uint8Array(analyser.frequencyBinCount);
+    activeTimeData = new Uint8Array(analyser.fftSize);
+    playbackStartedAt = now;
+    playbackStartOffset = startOffset;
+    state.previewOffsetSec = startOffset;
+    state.isPreviewing = true;
+
+    source.start(now, state.trimStart + startOffset, remaining);
+    source.onended = () => {
+      if (state.isPreviewing && activeSource === source) {
+        stopPlayback(true);
+      }
+    };
+
+    els.previewBtnIcon.textContent = '⏹';
+    els.previewBtnText.textContent = 'Detener Vista Previa';
+    setPlaybackStatus('Reproduciendo vista previa en vivo...', 'playing');
+  }
+
+  function stopPlayback(resetOffsetToZero = false) {
+    if (activeSource) {
+      try {
+        activeSource.onended = null;
+        activeSource.stop();
+        activeSource.disconnect();
+      } catch {
+        // Ya detenido
+      }
+      activeSource = null;
+    }
+    activeAnalyser = null;
+    activeFreqData = null;
+    activeTimeData = null;
+    state.isPreviewing = false;
+
+    if (resetOffsetToZero) {
+      state.previewOffsetSec = 0;
+    }
+
+    els.previewBtnIcon.textContent = '▶';
+    els.previewBtnText.textContent = 'Vista Previa';
+    updateScrubberUI(state.previewOffsetSec, getSelectedDuration());
+    drawWaveformPreview();
+
+    if (!state.isExporting) {
+      setPlaybackStatus(
+        state.audioBuffer
+          ? 'Listo — Pulsa "Vista Previa" o mueve la barra para probar'
+          : 'Listo — Carga un audio para reproducir o exportar',
+        'idle'
+      );
+    }
+  }
+
+  function seekPreviewTo(targetOffsetSec) {
+    if (!state.audioBuffer || state.isExporting) return;
+    const totalDur = getSelectedDuration();
+    const clamped = Math.max(0, Math.min(totalDur, targetOffsetSec));
+    state.previewOffsetSec = clamped;
+    updateScrubberUI(clamped, totalDur);
+    drawWaveformPreview();
+
+    if (state.isPreviewing) {
+      startPreview(clamped);
+    }
+  }
+
+  // =========================================================================
+  // PERSISTENCIA DE PROYECTOS (INDEXEDDB + EXPORTAR / IMPORTAR .JSON)
+  // =========================================================================
+  function captureCanvasThumbnail() {
+    try {
+      const thumbCanvas = document.createElement('canvas');
+      const ratio = els.canvas.width / Math.max(1, els.canvas.height);
+      thumbCanvas.width = 320;
+      thumbCanvas.height = Math.round(320 / ratio);
+      const tCtx = thumbCanvas.getContext('2d');
+      tCtx.drawImage(els.canvas, 0, 0, thumbCanvas.width, thumbCanvas.height);
+      return thumbCanvas.toDataURL('image/jpeg', 0.72);
+    } catch {
+      return '';
+    }
+  }
+
+  function collectSettingsSnapshot() {
+    return {
+      format: state.format,
+      quality: state.quality,
+      showSafeZoneGuide: state.showSafeZoneGuide,
+      trimStart: state.trimStart,
+      trimEnd: state.trimEnd,
+      bgPosX: state.bgPosX,
+      bgPosY: state.bgPosY,
+      bgZoom: state.bgZoom,
+      kenBurns: state.kenBurns,
+      visualizerStyle: state.visualizerStyle,
+      waveScale: state.waveScale,
+      accentKey: state.accentKey,
+      songTitle: state.songTitle,
+      titleFont: state.titleFont,
+      titleSize: state.titleSize,
+      channelName: state.channelName,
+      channelSubtitle: state.channelSubtitle,
+      channelFont: state.channelFont,
+      channelSize: state.channelSize,
+      introEffect: state.introEffect,
+      introDuration: state.introDuration,
+      outroEffect: state.outroEffect,
+      outroDuration: state.outroDuration,
+      ctaEnabled: state.ctaEnabled,
+      ctaStyle: state.ctaStyle,
+      ctaLang: state.ctaLang,
+    };
+  }
+
+  async function refreshProjectsCount() {
+    try {
+      const rows = await window.DBVideoProjects.listProjects();
+      els.projectsCountBadge.textContent = String(rows.length);
+    } catch {
+      els.projectsCountBadge.textContent = '0';
+    }
+  }
+
+  async function handleSaveProjectToIndexedDB() {
+    try {
+      showAlert('Guardando proyecto completo en tu navegador...', 'info');
+      const now = Date.now();
+      const id = state.currentProjectId || `proj_${now}_${Math.random().toString(36).slice(2, 7)}`;
+
+      const record = {
+        id,
+        name: (state.songTitle || '').trim() || 'Proyecto sin título',
+        updatedAt: now,
+        thumbnailDataUrl: captureCanvasThumbnail(),
+        settings: collectSettingsSnapshot(),
+        audioBlob: state.audioBlob || null,
+        audioFileName: state.audioFileName || '',
+        bgImageBlob: state.bgImageBlob || null,
+        bgImageName: state.bgImageName || '',
+        logoImageBlob: state.logoImageBlob || null,
+        logoImageName: state.logoImageName || '',
+      };
+
+      await window.DBVideoProjects.saveProject(record);
+      state.currentProjectId = id;
+      await refreshProjectsCount();
+      showAlert(
+        `¡Proyecto "${record.name}" guardado con éxito! Incluye configuración, audio, imagen y logotipo.`,
+        'success'
+      );
+    } catch (err) {
+      console.error('Error guardando proyecto:', err);
+      showAlert(
+        `No se pudo guardar el proyecto en IndexedDB: ${err instanceof Error ? err.message : String(err)}`,
+        'error'
+      );
+    }
+  }
+
+  async function applyLoadedProjectRecord(record) {
+    stopPlayback(true);
+    const s = record.settings || {};
+
+    state.currentProjectId = record.id || null;
+    state.format = s.format === '9:16' ? '9:16' : '16:9';
+    state.quality = s.quality === '720' ? '720' : '1080';
+    state.showSafeZoneGuide = s.showSafeZoneGuide !== false;
+
+    state.bgPosX = Number(s.bgPosX) || 0;
+    state.bgPosY = Number(s.bgPosY) || 0;
+    state.bgZoom = Number(s.bgZoom) || 100;
+    state.kenBurns = s.kenBurns !== false;
+
+    state.visualizerStyle = VISUALIZER_LABELS[s.visualizerStyle] ? s.visualizerStyle : 'classic';
+    state.waveScale = Number(s.waveScale) || 100;
+    state.accentKey = ACCENTS[s.accentKey] ? s.accentKey : 'gold';
+
+    state.songTitle = typeof s.songTitle === 'string' ? s.songTitle : 'Mi Canción del Alma';
+    state.titleFont = typeof s.titleFont === 'string' && s.titleFont.trim() ? s.titleFont.trim() : 'Montserrat';
+    state.titleSize = Number(s.titleSize) || 100;
+
+    state.channelName = typeof s.channelName === 'string' ? s.channelName : 'dB del Alma';
+    state.channelSubtitle =
+      typeof s.channelSubtitle === 'string' ? s.channelSubtitle : 'Canal Oficial';
+    state.channelFont = typeof s.channelFont === 'string' && s.channelFont.trim() ? s.channelFont.trim() : 'Montserrat';
+    state.channelSize = Number(s.channelSize) || 100;
+
+    state.introEffect = s.introEffect || 'fade';
+    state.introDuration = Number(s.introDuration) || 2;
+    state.outroEffect = s.outroEffect || 'fade';
+    state.outroDuration = Number(s.outroDuration) || 3;
+
+    state.ctaEnabled = s.ctaEnabled !== false;
+    state.ctaStyle = s.ctaStyle || 'classicCard';
+    state.ctaLang = s.ctaLang === 'en' ? 'en' : 'es';
+
+    // Sincronizar todos los controles del DOM
+    els.btnFormat16x9.classList.toggle('active', state.format === '16:9');
+    els.btnFormat9x16.classList.toggle('active', state.format === '9:16');
+    els.qualitySelect.value = state.quality;
+    els.showSafeZoneGuide.checked = state.showSafeZoneGuide;
+
+    els.bgPosX.value = String(state.bgPosX);
+    els.bgPosY.value = String(state.bgPosY);
+    els.bgZoom.value = String(state.bgZoom);
+    els.bgPosXVal.textContent = `${state.bgPosX}%`;
+    els.bgPosYVal.textContent = `${state.bgPosY}%`;
+    els.bgZoomVal.textContent = `${state.bgZoom}%`;
+    els.kenBurnsToggle.checked = state.kenBurns;
+
+    if (visualizerPickerApi) visualizerPickerApi.setValue(state.visualizerStyle);
+    els.waveScaleSlider.value = String(state.waveScale);
+    els.waveScaleVal.textContent = `${state.waveScale}%`;
+
+    els.accentPicker.querySelectorAll('.accent-swatch').forEach((b) => {
+      b.classList.toggle('active', b.dataset.accent === state.accentKey);
+    });
+
+    els.songTitleInput.value = state.songTitle;
+    if (titleFontPickerApi) titleFontPickerApi.setValue(state.titleFont);
+    els.titleSizeSlider.value = String(state.titleSize);
+    els.titleSizeVal.textContent = `${state.titleSize}%`;
+
+    els.channelNameInput.value = state.channelName;
+    els.channelSubtitleInput.value = state.channelSubtitle;
+    if (channelFontPickerApi) channelFontPickerApi.setValue(state.channelFont);
+    els.channelSizeSlider.value = String(state.channelSize);
+    els.channelSizeVal.textContent = `${state.channelSize}%`;
+
+    els.introEffect.value = state.introEffect;
+    els.introDuration.value = String(state.introDuration);
+    els.outroEffect.value = state.outroEffect;
+    els.outroDuration.value = String(state.outroDuration);
+
+    els.ctaEnabledToggle.checked = state.ctaEnabled;
+    els.ctaStyleSelect.value = state.ctaStyle;
+    els.ctaLangSelect.value = state.ctaLang;
+
+    preloadFont(state.titleFont);
+    preloadFont(state.channelFont);
+    updateCanvasResolutionAndUI();
+
+    // Restaurar imagen de fondo
+    if (record.bgImageBlob) {
+      state.bgImageBlob = record.bgImageBlob;
+      state.bgImageName = record.bgImageName || 'fondo.png';
+      els.bgImageLabel.textContent = state.bgImageName;
+      state.bgImage = await loadImageFromBlob(record.bgImageBlob).catch(() => null);
+    } else {
+      state.bgImageBlob = null;
+      state.bgImage = null;
+      state.bgImageName = '';
+      els.bgImageLabel.textContent = 'Cargar imagen de fondo (JPG, PNG, WEBP)';
+    }
+
+    // Restaurar logotipo de insignia
+    if (record.logoImageBlob) {
+      state.logoImageBlob = record.logoImageBlob;
+      state.logoImageName = record.logoImageName || 'logo.png';
+      els.logoFileLabel.textContent = state.logoImageName;
+      els.btnClearLogo.classList.remove('hidden');
+      state.logoImage = await loadImageFromBlob(record.logoImageBlob).catch(() => null);
+    } else {
+      state.logoImageBlob = null;
+      state.logoImage = null;
+      state.logoImageName = '';
+      els.logoFileLabel.textContent = 'Logotipo de insignia (Opcional)';
+      els.btnClearLogo.classList.add('hidden');
+    }
+
+    // Restaurar audio y recortes
+    if (record.audioBlob) {
+      state.trimStart = Number(s.trimStart) || 0;
+      state.trimEnd = Number(s.trimEnd) || 0;
+      await loadAudioFromBlob(record.audioBlob, record.audioFileName || 'audio.mp3', true);
+      if (state.trimEnd <= state.trimStart) {
+        state.trimEnd = state.audioBuffer ? state.audioBuffer.duration : 0;
+      }
+      state.previewOffsetSec = 0;
+      updateTrimUI();
+    } else {
+      state.audioBuffer = null;
+      state.audioBlob = null;
+      state.audioFileName = '';
+      state.trimStart = 0;
+      state.trimEnd = 0;
+      state.previewOffsetSec = 0;
+      els.audioFileLabel.textContent = 'Cargar canción (MP3, WAV, OGG)';
+      els.audioMetaLabel.textContent = 'Haz clic o arrastra tu archivo de audio de Suno';
+      els.waveformBox.classList.add('hidden');
+      els.trimStart.disabled = true;
+      els.trimEnd.disabled = true;
+      els.btnTrim45.disabled = true;
+      els.btnTrim60.disabled = true;
+      els.btnTrimFull.disabled = true;
+      els.btnPreview.disabled = true;
+      els.btnExport.disabled = true;
+      updateTrimUI();
+    }
+
+    showAlert(`Proyecto "${record.name || state.songTitle}" cargado correctamente.`, 'success');
+  }
+
+  function renderProjectsModalList() {
+    const rawQuery = (els.projectsSearchInput ? els.projectsSearchInput.value : '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim();
+
+    if (cachedProjectsForModal.length === 0) {
+      els.projectsList.innerHTML =
+        '<div class="projects-empty">Aún no tienes proyectos guardados. Configura tu canción y pulsa <strong>"💾 Guardar Proyecto"</strong> arriba.</div>';
+      return;
+    }
+
+    const filtered = cachedProjectsForModal.filter((proj) => {
+      if (!rawQuery) return true;
+      const dateStr = proj.updatedAt
+        ? new Date(proj.updatedAt).toLocaleDateString('es-DO', {
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+          })
+        : '';
+      const haystack = [
+        proj.name || '',
+        proj.settings?.songTitle || '',
+        proj.settings?.channelName || '',
+        proj.settings?.format || '',
+        VISUALIZER_LABELS[proj.settings?.visualizerStyle] || '',
+        dateStr,
+      ]
+        .join(' ')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      return haystack.includes(rawQuery);
+    });
+
+    if (filtered.length === 0) {
+      els.projectsList.innerHTML = `<div class="projects-empty">No se encontraron proyectos que coincidan con <strong>"${els.projectsSearchInput.value}"</strong>.</div>`;
+      return;
+    }
+
+    els.projectsList.innerHTML = '';
+    filtered.forEach((proj) => {
+      const card = document.createElement('div');
+      card.className = 'project-item';
+
+      const img = document.createElement('img');
+      img.className = 'project-thumb';
+      img.alt = proj.name || 'Vista previa';
+      img.src =
+        proj.thumbnailDataUrl ||
+        'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="320" height="180"%3E%3Crect width="320" height="180" fill="%23141210"/%3E%3C/svg%3E';
+      card.appendChild(img);
+
+      const body = document.createElement('div');
+      body.className = 'project-body';
+
+      const title = document.createElement('h3');
+      title.className = 'project-title';
+      title.textContent = proj.name || 'Sin título';
+      body.appendChild(title);
+
+      const dateStr = proj.updatedAt
+        ? new Date(proj.updatedAt).toLocaleDateString('es-DO', {
+            day: 'numeric',
+            month: 'short',
+            hour: '2-digit',
+            minute: '2-digit',
+          })
+        : '';
+
+      const meta = document.createElement('div');
+      meta.className = 'project-meta';
+      const fmtTag = document.createElement('span');
+      fmtTag.className = 'project-tag';
+      fmtTag.textContent = proj.settings?.format || '16:9';
+      meta.appendChild(fmtTag);
+
+      const vizTag = document.createElement('span');
+      vizTag.className = 'project-tag';
+      vizTag.textContent = VISUALIZER_LABELS[proj.settings?.visualizerStyle] || 'Barras Clásicas';
+      meta.appendChild(vizTag);
+
+      if (proj.settings?.channelName) {
+        const chSpan = document.createElement('span');
+        chSpan.textContent = proj.settings.channelName;
+        meta.appendChild(chSpan);
+      }
+
+      if (dateStr) {
+        const dtSpan = document.createElement('span');
+        dtSpan.textContent = dateStr;
+        meta.appendChild(dtSpan);
+      }
+      body.appendChild(meta);
+
+      const actions = document.createElement('div');
+      actions.className = 'project-actions';
+
+      const loadBtn = document.createElement('button');
+      loadBtn.type = 'button';
+      loadBtn.className = 'btn-load-proj';
+      loadBtn.textContent = 'Cargar proyecto';
+      loadBtn.addEventListener('click', async () => {
+        els.projectsModal.classList.add('hidden');
+        const fullRecord = await window.DBVideoProjects.getProject(proj.id);
+        if (fullRecord) {
+          await applyLoadedProjectRecord(fullRecord);
+        }
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'btn-del-proj';
+      delBtn.textContent = '🗑';
+      delBtn.title = 'Eliminar proyecto';
+      delBtn.addEventListener('click', async () => {
+        if (!window.confirm(`¿Eliminar el proyecto "${proj.name}"?`)) return;
+        await window.DBVideoProjects.deleteProject(proj.id);
+        if (state.currentProjectId === proj.id) {
+          state.currentProjectId = null;
+        }
+        await openProjectsModal();
+      });
+
+      actions.appendChild(loadBtn);
+      actions.appendChild(delBtn);
+      body.appendChild(actions);
+      card.appendChild(body);
+      els.projectsList.appendChild(card);
+    });
+  }
+
+  async function openProjectsModal() {
+    els.projectsModal.classList.remove('hidden');
+    if (els.projectsSearchInput) {
+      els.projectsSearchInput.value = '';
+    }
+    els.projectsList.innerHTML = '<div class="projects-empty">Cargando proyectos...</div>';
+
+    try {
+      const projects = await window.DBVideoProjects.listProjects();
+      cachedProjectsForModal = projects;
+      els.projectsCountBadge.textContent = String(projects.length);
+      renderProjectsModalList();
+    } catch (err) {
+      els.projectsList.innerHTML = `<div class="projects-empty">Error cargando proyectos: ${
+        err instanceof Error ? err.message : String(err)
+      }</div>`;
+    }
+  }
+
+  async function handleExportProjectJson() {
+    try {
+      showAlert('Empaquetando proyecto completo (.json) con archivos multimedia...', 'info');
+      const [audioDataUrl, bgImageDataUrl, logoImageDataUrl] = await Promise.all([
+        window.DBVideoProjects.blobToDataUrl(state.audioBlob),
+        window.DBVideoProjects.blobToDataUrl(state.bgImageBlob),
+        window.DBVideoProjects.blobToDataUrl(state.logoImageBlob),
+      ]);
+
+      const bundle = {
+        app: 'dBdelAlma-VideoStudio',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        name: (state.songTitle || '').trim() || 'Proyecto dB del Alma',
+        settings: collectSettingsSnapshot(),
+        media: {
+          audioFileName: state.audioFileName || '',
+          audioDataUrl,
+          bgImageName: state.bgImageName || '',
+          bgImageDataUrl,
+          logoImageName: state.logoImageName || '',
+          logoImageDataUrl,
+        },
+      };
+
+      const jsonBlob = new Blob([JSON.stringify(bundle)], { type: 'application/json' });
+      const filename = `${sanitizeBaseName(state.songTitle)}_proyecto.json`;
+      triggerBlobDownload(jsonBlob, filename);
+      showAlert(
+        `Respaldo exportado: "${filename}" (${(jsonBlob.size / (1024 * 1024)).toFixed(2)} MB).`,
+        'success'
+      );
+    } catch (err) {
+      console.error('Error exportando JSON:', err);
+      showAlert(
+        `No se pudo exportar el archivo .json: ${err instanceof Error ? err.message : String(err)}`,
+        'error'
+      );
+    }
+  }
+
+  async function handleImportProjectJson(file) {
+    if (!file) return;
+    try {
+      showAlert('Importando archivo de proyecto (.json)...', 'info');
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+
+      if (!parsed || parsed.app !== 'dBdelAlma-VideoStudio' || !parsed.settings) {
+        throw new Error('Este archivo .json no corresponde a un proyecto de dB del Alma.');
+      }
+
+      const media = parsed.media || {};
+      const [audioBlob, bgImageBlob, logoImageBlob] = await Promise.all([
+        window.DBVideoProjects.dataUrlToBlob(media.audioDataUrl),
+        window.DBVideoProjects.dataUrlToBlob(media.bgImageDataUrl),
+        window.DBVideoProjects.dataUrlToBlob(media.logoImageDataUrl),
+      ]);
+
+      await applyLoadedProjectRecord({
+        id: null,
+        name: parsed.name || parsed.settings.songTitle || 'Proyecto importado',
+        settings: parsed.settings,
+        audioBlob,
+        audioFileName: media.audioFileName || '',
+        bgImageBlob,
+        bgImageName: media.bgImageName || '',
+        logoImageBlob,
+        logoImageName: media.logoImageName || '',
+      });
+    } catch (err) {
+      console.error('Error importando JSON:', err);
+      showAlert(
+        `No se pudo importar el proyecto: ${err instanceof Error ? err.message : String(err)}`,
+        'error'
+      );
+    } finally {
+      els.importProjectInput.value = '';
+    }
+  }
+
+  // =========================================================================
+  // CONVERSIÓN AUTOMÁTICA A MP4 CON FFMPEG.WASM (FALLBACK)
+  // =========================================================================
+  let cachedFFmpeg = null;
+
+  function loadScriptOnce(src) {
+    return new Promise((resolve, reject) => {
+      if (document.querySelector(`script[src="${src}"]`)) {
+        resolve();
+        return;
+      }
+      const s = document.createElement('script');
+      s.src = src;
+      s.async = true;
+      s.onload = () => resolve();
+      s.onerror = () => reject(new Error(`No se pudo cargar ${src}`));
+      document.head.appendChild(s);
+    });
+  }
+
+  async function transcodeWebmToMp4WithFFmpeg(webmBlob, onProgress) {
+    onProgress(76, 'Cargando motor FFmpeg.wasm para convertir a MP4...');
+    await loadScriptOnce('https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/umd/ffmpeg.js');
+
+    const FFmpegNS = window.FFmpegWASM;
+    if (!FFmpegNS || !FFmpegNS.FFmpeg) {
+      throw new Error('FFmpeg.wasm no se inicializó correctamente.');
+    }
+
+    if (!cachedFFmpeg) {
+      const ffmpeg = new FFmpegNS.FFmpeg();
+      ffmpeg.on('progress', ({ progress }) => {
+        const pct = Math.min(99, Math.round(78 + (progress || 0) * 21));
+        onProgress(pct, `Convirtiendo a MP4 (H.264 / AAC)... ${pct}%`);
+      });
+
+      const coreBase = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/umd';
+      await ffmpeg.load({
+        coreURL: `${coreBase}/ffmpeg-core.js`,
+        wasmURL: `${coreBase}/ffmpeg-core.wasm`,
+      });
+      cachedFFmpeg = ffmpeg;
+    }
+
+    onProgress(80, 'Transcodificando video y audio sincronizados a .MP4...');
+    const inputBytes = new Uint8Array(await webmBlob.arrayBuffer());
+    await cachedFFmpeg.writeFile('input.webm', inputBytes);
+    await cachedFFmpeg.exec([
+      '-i',
+      'input.webm',
+      '-c:v',
+      'libx264',
+      '-preset',
+      'veryfast',
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'aac',
+      '-b:a',
+      '192k',
+      '-movflags',
+      '+faststart',
+      'output.mp4',
+    ]);
+    const outData = await cachedFFmpeg.readFile('output.mp4');
+    await cachedFFmpeg.deleteFile('input.webm').catch(() => {});
+    await cachedFFmpeg.deleteFile('output.mp4').catch(() => {});
+
+    return new Blob([outData.buffer], { type: 'video/mp4' });
+  }
+
+  // =========================================================================
+  // RENDERIZADO Y DESCARGA DE VIDEO (.MP4) CON AUDIO SINCRONIZADO
+  // =========================================================================
+  function setExportProgress(percent, message) {
+    const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+    els.progressPanel.classList.remove('hidden');
+    els.progressFill.style.width = `${clamped}%`;
+    els.progressPercent.textContent = `${clamped}%`;
+    els.progressStatus.textContent = message;
+  }
+
+  function setControlsDisabled(disabled) {
+    const inputs = document.querySelectorAll(
+      '.controls-panel input, .controls-panel select, .controls-panel button'
+    );
+    inputs.forEach((el) => {
+      if (
+        !disabled &&
+        (el === els.btnTrim45 ||
+          el === els.btnTrim60 ||
+          el === els.btnTrimFull ||
+          el === els.trimStart ||
+          el === els.trimEnd)
+      ) {
+        el.disabled = !state.audioBuffer;
+      } else {
+        el.disabled = disabled;
+      }
+    });
+    els.btnPreview.disabled = disabled || !state.audioBuffer;
+    els.btnExport.disabled = disabled || !state.audioBuffer;
+    els.btnCancelExport.classList.toggle('hidden', !disabled);
+    els.previewScrubber.disabled = disabled || !state.audioBuffer;
+    els.btnSkipBack.disabled = disabled || !state.audioBuffer;
+    els.btnSkipForward.disabled = disabled || !state.audioBuffer;
+  }
+
+  function triggerBlobDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 1500);
+  }
+
+  async function startExportMp4() {
+    if (!state.audioBuffer || state.isExporting) return;
+
+    const nativeMp4Mime = detectNativeMp4Mime();
+    const fallbackWebmMime = detectFallbackWebmMime();
+    const chosenMime = nativeMp4Mime || fallbackWebmMime;
+
+    if (!chosenMime) {
+      showAlert(
+        'Tu navegador no soporta MediaRecorder para exportar video. Usa Google Chrome o Microsoft Edge actualizado.',
+        'error'
+      );
+      return;
+    }
+
+    stopPlayback(true);
+    showAlert('', 'info');
+
+    const duration = Math.max(1, state.trimEnd - state.trimStart);
+    const isNativeMp4 = Boolean(nativeMp4Mime);
+    const filename = sanitizeFilename(state.songTitle, state.format);
+
+    state.isExporting = true;
+    state.exportCancelled = false;
+    activeTrimDuration = duration;
+    setControlsDisabled(true);
+    setPlaybackStatus(`Renderizando ${filename}...`, 'recording');
+    setExportProgress(0, 'Iniciando captura de video y audio sincronizado...');
+
+    let exportStream = null;
+    let exportAudioCtx = null;
+
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      exportAudioCtx = new AC();
+      if (exportAudioCtx.state === 'suspended') {
+        await exportAudioCtx.resume();
+      }
+
+      const source = exportAudioCtx.createBufferSource();
+      source.buffer = state.audioBuffer;
+
+      const analyser = createReactiveAnalyser(exportAudioCtx);
+      const gainNode = exportAudioCtx.createGain();
+      const dest = exportAudioCtx.createMediaStreamDestination();
+
+      source.connect(analyser);
+      analyser.connect(gainNode);
+      gainNode.connect(dest);
+
+      if (els.monitorAudioExport.checked) {
+        gainNode.connect(exportAudioCtx.destination);
+      }
+
+      const videoStream = els.canvas.captureStream(30);
+      exportStream = new MediaStream([
+        ...videoStream.getVideoTracks(),
+        ...dest.stream.getAudioTracks(),
+      ]);
+
+      const videoBitrate = state.quality === '1080' ? 8_500_000 : 4_800_000;
+      const recorder = new MediaRecorder(exportStream, {
+        mimeType: chosenMime,
+        videoBitsPerSecond: videoBitrate,
+        audioBitsPerSecond: 192_000,
+      });
+      activeRecorder = recorder;
+
+      const chunks = [];
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) chunks.push(e.data);
+      };
+
+      const recordingFinished = new Promise((resolve, reject) => {
+        recorder.onstop = () => resolve();
+        recorder.onerror = (e) => reject(e.error || new Error('Error grabando el video.'));
+      });
+
+      activeSource = source;
+      activeAnalyser = analyser;
+      activeFreqData = new Uint8Array(analyser.frequencyBinCount);
+      activeTimeData = new Uint8Array(analyser.fftSize);
+
+      renderFrame(0, duration, true);
+
+      const startAt = exportAudioCtx.currentTime + 0.05;
+      const introDur = Math.min(state.introDuration, duration * 0.4);
+      const outroDur = Math.min(state.outroDuration, duration * 0.4);
+
+      gainNode.gain.setValueAtTime(0.001, startAt);
+      gainNode.gain.linearRampToValueAtTime(1, startAt + Math.max(0.05, introDur * 0.65));
+      gainNode.gain.setValueAtTime(1, startAt + Math.max(0.1, duration - outroDur));
+      gainNode.gain.linearRampToValueAtTime(0.001, startAt + duration);
+
+      recorder.start(250);
+      source.start(startAt, state.trimStart, duration);
+
+      await new Promise((resolveLoop) => {
+        let stopped = false;
+
+        const finishCapture = () => {
+          if (stopped) return;
+          stopped = true;
+          if (exportSafetyTimer) {
+            clearInterval(exportSafetyTimer);
+            exportSafetyTimer = null;
+          }
+          try {
+            source.stop();
+          } catch {
+            // Ya finalizado
+          }
+          if (recorder.state !== 'inactive') {
+            recorder.stop();
+          }
+          resolveLoop();
+        };
+
+        const stepFrame = () => {
+          if (stopped) return;
+          if (state.exportCancelled) {
+            finishCapture();
+            return;
+          }
+
+          const elapsed = Math.max(0, exportAudioCtx.currentTime - startAt);
+          const clampedElapsed = Math.min(elapsed, duration);
+          renderFrame(clampedElapsed, duration, true);
+
+          updateScrubberUI(clampedElapsed, duration);
+          const ratio = Math.min(1, clampedElapsed / duration);
+          const maxCapturePct = isNativeMp4 ? 98 : 74;
+          const pct = Math.round(ratio * maxCapturePct);
+          setExportProgress(
+            pct,
+            `Renderizando video y audio... (${formatTime(clampedElapsed)} / ${formatTime(duration)})`
+          );
+
+          if (elapsed >= duration + 0.08) {
+            finishCapture();
+          }
+        };
+
+        exportSafetyTimer = setInterval(stepFrame, 33);
+        source.onended = () => {
+          renderFrame(duration, duration, true);
+          setTimeout(finishCapture, 120);
+        };
+      });
+
+      await recordingFinished;
+
+      if (state.exportCancelled) {
+        showAlert('Renderizado cancelado.', 'info');
+        els.progressPanel.classList.add('hidden');
+        return;
+      }
+
+      const rawBlob = new Blob(chunks, { type: chosenMime });
+      let finalMp4Blob = rawBlob;
+
+      if (!isNativeMp4) {
+        try {
+          finalMp4Blob = await transcodeWebmToMp4WithFFmpeg(rawBlob, (pct, msg) => {
+            setExportProgress(pct, msg);
+          });
+        } catch (ffErr) {
+          console.error('Error FFmpeg.wasm:', ffErr);
+          const fallbackName = filename.replace(/\.mp4$/i, '.webm');
+          triggerBlobDownload(rawBlob, fallbackName);
+          showAlert(
+            `No se pudo cargar FFmpeg.wasm para convertir a MP4 (${ffErr.message}). Se descargó en formato ${fallbackName}.`,
+            'error'
+          );
+          return;
+        }
+      }
+
+      setExportProgress(100, `¡Listo! Descargando ${filename}...`);
+      triggerBlobDownload(finalMp4Blob, filename);
+      showAlert(
+        `¡Video exportado con éxito! Se descargó "${filename}" (${(
+          finalMp4Blob.size /
+          (1024 * 1024)
+        ).toFixed(1)} MB) listo para subir a YouTube.`,
+        'success'
+      );
+    } catch (err) {
+      console.error('Error en exportación:', err);
+      showAlert(
+        `Ocurrió un error al renderizar el video: ${err instanceof Error ? err.message : String(err)}`,
+        'error'
+      );
+    } finally {
+      if (exportSafetyTimer) {
+        clearInterval(exportSafetyTimer);
+        exportSafetyTimer = null;
+      }
+      if (exportStream) {
+        exportStream.getTracks().forEach((t) => t.stop());
+      }
+      if (exportAudioCtx) {
+        exportAudioCtx.close().catch(() => {});
+      }
+      activeRecorder = null;
+      activeSource = null;
+      activeAnalyser = null;
+      activeFreqData = null;
+      activeTimeData = null;
+      state.isExporting = false;
+      state.exportCancelled = false;
+      state.previewOffsetSec = 0;
+      setControlsDisabled(false);
+      updateScrubberUI(0, getSelectedDuration());
+      setPlaybackStatus('Listo — Puedes volver a previsualizar o exportar otro formato', 'idle');
+    }
+  }
+
+  // =========================================================================
+  // CONEXIÓN DE EVENTOS DE LA INTERFAZ
+  // =========================================================================
+  function bindEvents() {
+    // Proyectos Guardados (IndexedDB + JSON)
+    els.btnSaveProject.addEventListener('click', handleSaveProjectToIndexedDB);
+    els.btnOpenProjects.addEventListener('click', openProjectsModal);
+    els.btnCloseProjectsModal.addEventListener('click', () => {
+      els.projectsModal.classList.add('hidden');
+    });
+    els.projectsModal.addEventListener('click', (e) => {
+      if (e.target === els.projectsModal) {
+        els.projectsModal.classList.add('hidden');
+      }
+    });
+    if (els.projectsSearchInput) {
+      els.projectsSearchInput.addEventListener('input', renderProjectsModalList);
+    }
+    els.btnExportProject.addEventListener('click', handleExportProjectJson);
+    els.importProjectInput.addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (file) handleImportProjectJson(file);
+    });
+
+    // Formato y resolución
+    [els.btnFormat16x9, els.btnFormat9x16].forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.format = btn.dataset.format;
+        els.btnFormat16x9.classList.toggle('active', state.format === '16:9');
+        els.btnFormat9x16.classList.toggle('active', state.format === '9:16');
+        updateCanvasResolutionAndUI();
+      });
+    });
+
+    els.qualitySelect.addEventListener('change', () => {
+      state.quality = els.qualitySelect.value;
+      updateCanvasResolutionAndUI();
+    });
+
+    els.showSafeZoneGuide.addEventListener('change', () => {
+      state.showSafeZoneGuide = els.showSafeZoneGuide.checked;
+    });
+
+    // Audio y recorte
+    els.audioInput.addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (file) handleAudioFile(file);
+    });
+
+    els.trimStart.addEventListener('input', () => {
+      state.trimStart = parseFloat(els.trimStart.value) || 0;
+      if (state.trimEnd <= state.trimStart + 1 && state.audioBuffer) {
+        state.trimEnd = Math.min(state.audioBuffer.duration, state.trimStart + 1);
+      }
+      state.previewOffsetSec = 0;
+      updateTrimUI();
+    });
+
+    els.trimEnd.addEventListener('input', () => {
+      state.trimEnd = parseFloat(els.trimEnd.value) || 0;
+      if (state.trimEnd <= state.trimStart + 1) {
+        state.trimStart = Math.max(0, state.trimEnd - 1);
+      }
+      updateTrimUI();
+    });
+
+    els.btnTrim45.addEventListener('click', () => {
+      if (!state.audioBuffer) return;
+      state.trimEnd = Math.min(state.audioBuffer.duration, state.trimStart + 45);
+      updateTrimUI();
+    });
+
+    els.btnTrim60.addEventListener('click', () => {
+      if (!state.audioBuffer) return;
+      state.trimEnd = Math.min(state.audioBuffer.duration, state.trimStart + 60);
+      updateTrimUI();
+    });
+
+    els.btnTrimFull.addEventListener('click', () => {
+      if (!state.audioBuffer) return;
+      state.trimStart = 0;
+      state.trimEnd = state.audioBuffer.duration;
+      updateTrimUI();
+    });
+
+    // Imagen de fondo + X/Y/Zoom + Ken Burns
+    els.bgImageInput.addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      els.bgImageLabel.textContent = file.name;
+      state.bgImageBlob = file;
+      state.bgImageName = file.name;
+      try {
+        state.bgImage = await loadImageFromBlob(file);
+      } catch {
+        showAlert('No se pudo leer la imagen de fondo.', 'error');
+      }
+    });
+
+    els.bgPosX.addEventListener('input', () => {
+      state.bgPosX = Number(els.bgPosX.value);
+      els.bgPosXVal.textContent = `${state.bgPosX}%`;
+    });
+
+    els.bgPosY.addEventListener('input', () => {
+      state.bgPosY = Number(els.bgPosY.value);
+      els.bgPosYVal.textContent = `${state.bgPosY}%`;
+    });
+
+    els.bgZoom.addEventListener('input', () => {
+      state.bgZoom = Number(els.bgZoom.value);
+      els.bgZoomVal.textContent = `${state.bgZoom}%`;
+    });
+
+    els.kenBurnsToggle.addEventListener('change', () => {
+      state.kenBurns = els.kenBurnsToggle.checked;
+    });
+
+    els.btnResetBg.addEventListener('click', () => {
+      state.bgPosX = 0;
+      state.bgPosY = 0;
+      state.bgZoom = 100;
+      els.bgPosX.value = '0';
+      els.bgPosY.value = '0';
+      els.bgZoom.value = '100';
+      els.bgPosXVal.textContent = '0%';
+      els.bgPosYVal.textContent = '0%';
+      els.bgZoomVal.textContent = '100%';
+    });
+
+    // Visualizador (40 estilos con buscador rápido por nombre + flechas ◀ ▶)
+    visualizerPickerApi = createSearchableVisualizerPicker({
+      container: els.visualizerStylePicker,
+      catalog: window.DBVideoVisualizer.VISUALIZER_CATALOG,
+      initialId: state.visualizerStyle,
+      onSelect: (styleId) => {
+        state.visualizerStyle = styleId;
+      },
+    });
+
+    els.waveScaleSlider.addEventListener('input', () => {
+      state.waveScale = Number(els.waveScaleSlider.value);
+      els.waveScaleVal.textContent = `${state.waveScale}%`;
+    });
+
+    els.accentPicker.querySelectorAll('.accent-swatch').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.accentKey = btn.dataset.accent;
+        els.accentPicker.querySelectorAll('.accent-swatch').forEach((b) => {
+          b.classList.toggle('active', b === btn);
+        });
+        if (state.audioBuffer) drawWaveformPreview();
+      });
+    });
+
+    // Tipografía y textos (Selector estilo Word: Google Fonts + Fuentes instaladas en PC, sin toUpperCase!)
+    titleFontPickerApi = window.DBFontPicker.createWordFontPicker({
+      container: els.titleFontPicker,
+      initialFont: state.titleFont,
+      onSelect: (family) => {
+        state.titleFont = family;
+      },
+      onStatus: (msg, type) => showAlert(msg, type),
+    });
+
+    channelFontPickerApi = window.DBFontPicker.createWordFontPicker({
+      container: els.channelFontPicker,
+      initialFont: state.channelFont,
+      onSelect: (family) => {
+        state.channelFont = family;
+      },
+      onStatus: (msg, type) => showAlert(msg, type),
+    });
+
+    els.songTitleInput.addEventListener('input', () => {
+      state.songTitle = els.songTitleInput.value;
+      els.outputFilenameLabel.textContent = sanitizeFilename(state.songTitle, state.format);
+    });
+
+    els.titleSizeSlider.addEventListener('input', () => {
+      state.titleSize = Number(els.titleSizeSlider.value);
+      els.titleSizeVal.textContent = `${state.titleSize}%`;
+    });
+
+    els.channelNameInput.addEventListener('input', () => {
+      state.channelName = els.channelNameInput.value;
+    });
+
+    els.channelSubtitleInput.addEventListener('input', () => {
+      state.channelSubtitle = els.channelSubtitleInput.value;
+    });
+
+    els.channelSizeSlider.addEventListener('input', () => {
+      state.channelSize = Number(els.channelSizeSlider.value);
+      els.channelSizeVal.textContent = `${state.channelSize}%`;
+    });
+
+    els.logoInput.addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      els.logoFileLabel.textContent = file.name;
+      state.logoImageBlob = file;
+      state.logoImageName = file.name;
+      try {
+        state.logoImage = await loadImageFromBlob(file);
+        els.btnClearLogo.classList.remove('hidden');
+      } catch {
+        showAlert('No se pudo leer la imagen del logotipo.', 'error');
+      }
+    });
+
+    els.btnClearLogo.addEventListener('click', () => {
+      state.logoImage = null;
+      state.logoImageBlob = null;
+      state.logoImageName = '';
+      els.logoInput.value = '';
+      els.logoFileLabel.textContent = 'Logotipo de insignia (Opcional)';
+      els.btnClearLogo.classList.add('hidden');
+    });
+
+    // Efectos Intro / Outro
+    els.introEffect.addEventListener('change', () => {
+      state.introEffect = els.introEffect.value;
+    });
+    els.introDuration.addEventListener('change', () => {
+      state.introDuration = Number(els.introDuration.value) || 2;
+    });
+    els.outroEffect.addEventListener('change', () => {
+      state.outroEffect = els.outroEffect.value;
+    });
+    els.outroDuration.addEventListener('change', () => {
+      state.outroDuration = Number(els.outroDuration.value) || 3;
+    });
+
+    // Call-to-Action animado (Like y Suscribirse)
+    els.ctaEnabledToggle.addEventListener('change', () => {
+      state.ctaEnabled = els.ctaEnabledToggle.checked;
+    });
+    els.ctaStyleSelect.addEventListener('change', () => {
+      state.ctaStyle = els.ctaStyleSelect.value;
+      // Al cambiar de estilo, disparar una muestra automática rápida para que vea el nuevo estilo al instante
+      if (state.ctaEnabled && !state.isExporting) {
+        state.manualCtaTestStartSec = performance.now() / 1000;
+      }
+    });
+    els.ctaLangSelect.addEventListener('change', () => {
+      state.ctaLang = els.ctaLangSelect.value;
+      if (state.ctaEnabled && !state.isExporting) {
+        state.manualCtaTestStartSec = performance.now() / 1000;
+      }
+    });
+    els.btnTestCta.addEventListener('click', () => {
+      if (!state.ctaEnabled) {
+        state.ctaEnabled = true;
+        els.ctaEnabledToggle.checked = true;
+      }
+      state.manualCtaTestStartSec = performance.now() / 1000;
+    });
+
+    // Scrubber interactivo + botones -5s y +5s
+    els.previewScrubber.addEventListener('pointerdown', () => {
+      state.isScrubbing = true;
+    });
+    els.previewScrubber.addEventListener('input', () => {
+      const target = parseFloat(els.previewScrubber.value) || 0;
+      state.previewOffsetSec = target;
+      els.scrubberCurrent.textContent = formatTime(target);
+      els.currentTimecode.textContent = formatTime(target);
+      drawWaveformPreview();
+    });
+    els.previewScrubber.addEventListener('change', () => {
+      state.isScrubbing = false;
+      const target = parseFloat(els.previewScrubber.value) || 0;
+      seekPreviewTo(target);
+    });
+    window.addEventListener('pointerup', () => {
+      if (state.isScrubbing) {
+        state.isScrubbing = false;
+      }
+    });
+
+    els.btnSkipBack.addEventListener('click', () => {
+      seekPreviewTo(state.previewOffsetSec - 5);
+    });
+
+    els.btnSkipForward.addEventListener('click', () => {
+      seekPreviewTo(state.previewOffsetSec + 5);
+    });
+
+    // Botones Vista Previa y Exportación MP4
+    els.btnPreview.addEventListener('click', () => {
+      if (state.isPreviewing) {
+        stopPlayback(false);
+      } else {
+        startPreview(state.previewOffsetSec);
+      }
+    });
+
+    els.btnExport.addEventListener('click', () => {
+      startExportMp4();
+    });
+
+    els.btnCancelExport.addEventListener('click', () => {
+      state.exportCancelled = true;
+      if (activeRecorder && activeRecorder.state !== 'inactive') {
+        try {
+          activeRecorder.stop();
+        } catch {
+          // Ignorar
+        }
+      }
+    });
+  }
+
+  function createSearchableVisualizerPicker(opts) {
+    const { container, catalog, initialId, onSelect } = opts;
+    let currentId = initialId || 'classic';
+    let isOpen = false;
+    let query = '';
+
+    const norm = (s) =>
+      (s || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim();
+
+    container.innerHTML = '';
+
+    const row = document.createElement('div');
+    row.className = 'wfp-row';
+
+    const prevBtn = document.createElement('button');
+    prevBtn.type = 'button';
+    prevBtn.className = 'wfp-nav-btn';
+    prevBtn.textContent = '◀';
+    prevBtn.title = 'Estilo anterior';
+
+    const triggerBtn = document.createElement('button');
+    triggerBtn.type = 'button';
+    triggerBtn.className = 'wfp-trigger';
+    triggerBtn.style.fontSize = '12.5px';
+    triggerBtn.innerHTML = '<span class="wfp-current-name"></span><span class="wfp-caret">▾</span>';
+    const currentLabelEl = triggerBtn.querySelector('.wfp-current-name');
+
+    const nextBtn = document.createElement('button');
+    nextBtn.type = 'button';
+    nextBtn.className = 'wfp-nav-btn';
+    nextBtn.textContent = '▶';
+    nextBtn.title = 'Siguiente estilo';
+
+    row.appendChild(prevBtn);
+    row.appendChild(triggerBtn);
+    row.appendChild(nextBtn);
+    container.appendChild(row);
+
+    const dropdown = document.createElement('div');
+    dropdown.className = 'wfp-dropdown hidden';
+    dropdown.innerHTML = `
+      <div class="wfp-search-wrap">
+        <input type="text" class="wfp-search-input" placeholder="🔍 Buscar entre 40 estilos (ej: Neón, Guitarra, Piano, 3D, Láser)..." />
+      </div>
+      <div class="wfp-list"></div>
+    `;
+    const searchInput = dropdown.querySelector('.wfp-search-input');
+    const listEl = dropdown.querySelector('.wfp-list');
+    container.appendChild(dropdown);
+
+    function updateTrigger() {
+      const found = catalog.find((c) => c.id === currentId) || catalog[0];
+      currentLabelEl.textContent = found ? found.label : currentId;
+    }
+
+    function pick(id, notify = true) {
+      currentId = id;
+      updateTrigger();
+      close();
+      if (notify && typeof onSelect === 'function') onSelect(id);
+    }
+
+    function renderList() {
+      listEl.innerHTML = '';
+      const q = norm(query);
+      const matches = catalog.filter(
+        (item) => !q || norm(item.label).includes(q) || norm(item.short).includes(q)
+      );
+
+      if (matches.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'wfp-empty-hint';
+        empty.textContent = `No hay estilos que coincidan con "${query}".`;
+        listEl.appendChild(empty);
+        return;
+      }
+
+      const header = document.createElement('div');
+      header.className = 'wfp-group-title';
+      header.textContent = `Visualizadores disponibles (${matches.length} de ${catalog.length})`;
+      listEl.appendChild(header);
+
+      const frag = document.createDocumentFragment();
+      matches.forEach((item) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'wfp-option viz-opt';
+        if (item.id === currentId) btn.classList.add('active');
+        btn.textContent = item.label;
+        btn.addEventListener('click', () => pick(item.id, true));
+        frag.appendChild(btn);
+      });
+      listEl.appendChild(frag);
+    }
+
+    function open() {
+      isOpen = true;
+      dropdown.classList.remove('hidden');
+      renderList();
+      requestAnimationFrame(() => searchInput.focus());
+    }
+
+    function close() {
+      isOpen = false;
+      dropdown.classList.add('hidden');
+    }
+
+    triggerBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (isOpen) close();
+      else open();
+    });
+
+    prevBtn.addEventListener('click', () => {
+      const idx = catalog.findIndex((c) => c.id === currentId);
+      const prevIdx = idx <= 0 ? catalog.length - 1 : idx - 1;
+      pick(catalog[prevIdx].id, true);
+    });
+
+    nextBtn.addEventListener('click', () => {
+      const idx = catalog.findIndex((c) => c.id === currentId);
+      const nextIdx = (idx + 1) % catalog.length;
+      pick(catalog[nextIdx].id, true);
+    });
+
+    searchInput.addEventListener('input', () => {
+      query = searchInput.value;
+      renderList();
+    });
+
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') close();
+    });
+
+    document.addEventListener('mousedown', (e) => {
+      if (isOpen && !container.contains(e.target)) close();
+    });
+
+    updateTrigger();
+    return {
+      setValue(id) {
+        currentId = id || 'classic';
+        updateTrigger();
+      },
+    };
+  }
+
+  // =========================================================================
+  // ARRANQUE
+  // =========================================================================
+  updateEncoderBadge();
+  updateCanvasResolutionAndUI();
+  bindEvents();
+  refreshProjectsCount();
+  startRenderLoop();
+})();

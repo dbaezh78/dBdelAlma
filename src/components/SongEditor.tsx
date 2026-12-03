@@ -23,11 +23,23 @@ import {
   Trash2,
   CopyPlus,
   X,
+  SpellCheck,
+  Loader2,
+  CheckCheck,
+  Ban,
 } from 'lucide-react';
 import type { SongDraft, SongStatus, StanzaComment, SunoTag, SunoTagCategory } from '../types';
 import { CATEGORY_META, STYLE_PRESETS } from '../data/sunoCatalog';
 import { inferCategory, parseLyricsTags } from '../utils/sunoInterpreter';
 import { findStanzaForLine, syncCommentsOnLyricsChange } from '../utils/stanzaComments';
+import {
+  applyAllCorrections,
+  applySingleCorrection,
+  checkSpanishSpelling,
+  loadIgnoredWords,
+  saveIgnoredWord,
+  type SpellIssue,
+} from '../services/spellCheckService';
 import {
   BASE_SECTION_TEMPLATES,
   getNextVerseNumber,
@@ -123,6 +135,67 @@ export const SongEditor: React.FC<SongEditorProps> = ({
 
   const [contextMenu, setContextMenu] = useState<AltContextMenuState | null>(null);
   const [commentModal, setCommentModal] = useState<CommentModalState | null>(null);
+
+  // Estado del corrector ortográfico en español (API LanguageTool, ignora todo entre [...])
+  const [spellChecking, setSpellChecking] = useState(false);
+  const [spellCheckedLyrics, setSpellCheckedLyrics] = useState<string | null>(null);
+  const [spellIssues, setSpellIssues] = useState<SpellIssue[]>([]);
+  const [spellError, setSpellError] = useState<string | null>(null);
+  const [showSpellPanel, setShowSpellPanel] = useState(false);
+  const [ignoredWords, setIgnoredWords] = useState<string[]>(() => loadIgnoredWords());
+
+  const isSpellUpToDate = spellCheckedLyrics !== null && spellCheckedLyrics === draft.lyrics;
+  const visibleSpellIssues = isSpellUpToDate ? spellIssues : [];
+
+  const handleRunSpellCheck = async () => {
+    setSpellError(null);
+    setSpellChecking(true);
+    setShowSpellPanel(true);
+    try {
+      const found = await checkSpanishSpelling(draft.lyrics, ignoredWords);
+      setSpellIssues(found);
+      setSpellCheckedLyrics(draft.lyrics);
+    } catch (err) {
+      setSpellError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo conectar con el corrector ortográfico.'
+      );
+    } finally {
+      setSpellChecking(false);
+    }
+  };
+
+  const handleApplySpellFix = (issue: SpellIssue, replacement: string) => {
+    const { nextLyrics, nextIssues } = applySingleCorrection(
+      draft.lyrics,
+      visibleSpellIssues,
+      issue,
+      replacement
+    );
+    handleLyricsChange(nextLyrics);
+    setSpellIssues(nextIssues);
+    setSpellCheckedLyrics(nextLyrics);
+  };
+
+  const handleApplyAllSpellFixes = () => {
+    const { nextLyrics, remainingIssues } = applyAllCorrections(
+      draft.lyrics,
+      visibleSpellIssues
+    );
+    handleLyricsChange(nextLyrics);
+    setSpellIssues(remainingIssues);
+    setSpellCheckedLyrics(nextLyrics);
+  };
+
+  const handleIgnoreSpellWord = (word: string) => {
+    const nextIgnored = saveIgnoredWord(word);
+    setIgnoredWords(nextIgnored);
+    const normalized = word.trim().toLowerCase();
+    setSpellIssues((prev) =>
+      prev.filter((item) => item.word.trim().toLowerCase() !== normalized)
+    );
+  };
 
   const sections = useMemo(() => parseSongSections(draft.lyrics), [draft.lyrics]);
 
@@ -263,6 +336,24 @@ export const SongEditor: React.FC<SongEditorProps> = ({
         lineIndex: Math.max(0, c.lineIndex - minLine),
       }));
   }, [activeSection, draft.stanzaComments]);
+
+  // Mapear errores ortográficos globales al rango de caracteres del cuerpo de la sección activa
+  const activeSectionSpellIssues = useMemo(() => {
+    if (!activeSection || visibleSpellIssues.length === 0) return [];
+    const lines = draft.lyrics.split('\n');
+    let bodyCharStart = 0;
+    for (let i = 0; i < Math.min(activeSection.bodyStartLine, lines.length); i++) {
+      bodyCharStart += lines[i].length + 1;
+    }
+    const bodyCharEnd = bodyCharStart + activeSection.body.length;
+
+    return visibleSpellIssues
+      .filter((item) => item.offset >= bodyCharStart && item.offset + item.length <= bodyCharEnd)
+      .map((item) => ({
+        ...item,
+        offset: item.offset - bodyCharStart,
+      }));
+  }, [activeSection, draft.lyrics, visibleSpellIssues]);
 
   const sectionHasComments = (sec: SongSection) =>
     draft.stanzaComments.some(
@@ -762,16 +853,183 @@ export const SongEditor: React.FC<SongEditorProps> = ({
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={handleLoadTemplate}
-                className="text-[11px] font-semibold text-amber-800 hover:text-amber-950 flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-amber-100/70 transition cursor-pointer"
-                title="Carga una canción de ejemplo con tus colores y secciones"
-              >
-                <Wand2 className="w-3.5 h-3.5" />
-                Plantilla de ejemplo
-              </button>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleRunSpellCheck}
+                  disabled={spellChecking || !draft.lyrics.trim()}
+                  className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg border transition flex items-center gap-1.5 cursor-pointer disabled:opacity-45 ${
+                    isSpellUpToDate && visibleSpellIssues.length > 0
+                      ? 'bg-rose-50 hover:bg-rose-100 border-rose-300 text-rose-800'
+                      : isSpellUpToDate && visibleSpellIssues.length === 0
+                      ? 'bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-800'
+                      : 'bg-white hover:bg-rose-50/70 border-stone-200 hover:border-rose-300 text-stone-700'
+                  }`}
+                  title="Revisa ortografía y tildes en español ignorando todo lo que está entre [corchetes]"
+                >
+                  {spellChecking ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-rose-600" />
+                      Revisando ES...
+                    </>
+                  ) : isSpellUpToDate && visibleSpellIssues.length > 0 ? (
+                    <>
+                      <SpellCheck className="w-3.5 h-3.5 text-rose-600" />
+                      Ortografía ES ({visibleSpellIssues.length})
+                    </>
+                  ) : isSpellUpToDate && visibleSpellIssues.length === 0 ? (
+                    <>
+                      <SpellCheck className="w-3.5 h-3.5 text-emerald-600" />
+                      Ortografía OK ✓
+                    </>
+                  ) : (
+                    <>
+                      <SpellCheck className="w-3.5 h-3.5 text-rose-600" />
+                      Revisar español
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleLoadTemplate}
+                  className="text-[11px] font-semibold text-amber-800 hover:text-amber-950 flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-amber-100/70 transition cursor-pointer"
+                  title="Carga una canción de ejemplo con tus colores y secciones"
+                >
+                  <Wand2 className="w-3.5 h-3.5" />
+                  Plantilla de ejemplo
+                </button>
+              </div>
             </div>
+
+            {/* Panel del Corrector Ortográfico en Español (ignora todo lo que está entre [...]) */}
+            {showSpellPanel && (
+              <div className="px-4 py-3 bg-rose-50/50 border-b border-rose-200/80 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <SpellCheck className="w-4 h-4 text-rose-600 shrink-0" />
+                    <div>
+                      <p className="text-xs font-extrabold text-stone-900">
+                        Corrector en español{' '}
+                        <span className="font-normal text-stone-500">
+                          (ignora automáticamente todo lo que está entre <code className="font-mono">[...]</code>)
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    {!isSpellUpToDate && !spellChecking && (
+                      <button
+                        type="button"
+                        onClick={handleRunSpellCheck}
+                        className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 text-white transition cursor-pointer"
+                      >
+                        Volver a revisar
+                      </button>
+                    )}
+                    {isSpellUpToDate &&
+                      visibleSpellIssues.some((i) => i.replacements.length > 0) && (
+                        <button
+                          type="button"
+                          onClick={handleApplyAllSpellFixes}
+                          className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition flex items-center gap-1 cursor-pointer shadow-2xs"
+                        >
+                          <CheckCheck className="w-3.5 h-3.5" />
+                          Corregir todas
+                        </button>
+                      )}
+                    <button
+                      type="button"
+                      onClick={() => setShowSpellPanel(false)}
+                      className="p-1 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-white/80 cursor-pointer"
+                      aria-label="Cerrar panel de ortografía"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {spellError && (
+                  <div className="rounded-xl bg-rose-100/80 border border-rose-200 px-3 py-2 text-xs text-rose-900">
+                    {spellError}
+                  </div>
+                )}
+
+                {spellChecking ? (
+                  <div className="flex items-center gap-2 text-xs text-stone-600 py-1">
+                    <Loader2 className="w-4 h-4 animate-spin text-rose-600" />
+                    Analizando tu letra en español...
+                  </div>
+                ) : !isSpellUpToDate ? (
+                  <p className="text-xs text-stone-600">
+                    Editaste la letra desde la última revisión. Haz clic en{' '}
+                    <strong>Volver a revisar</strong> para comprobar el texto actualizado.
+                  </p>
+                ) : visibleSpellIssues.length === 0 ? (
+                  <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-900 font-semibold flex items-center gap-2">
+                    <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+                    ¡Excelente! No se encontraron errores de ortografía ni tildes faltantes en tu
+                    letra en español.
+                  </div>
+                ) : (
+                  <div className="max-h-52 overflow-y-auto space-y-2 pr-1">
+                    {visibleSpellIssues.map((issue) => (
+                      <div
+                        key={issue.id}
+                        className="rounded-xl bg-white border border-rose-200/80 p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-2xs"
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-stone-100 text-stone-600">
+                              Línea {issue.lineNumber}
+                            </span>
+                            <span className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md line-through decoration-rose-400">
+                              {issue.word}
+                            </span>
+                            <span className="text-[11px] text-stone-600">{issue.message}</span>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {issue.replacements.length > 0 ? (
+                              <>
+                                <span className="text-[10px] font-semibold text-stone-400">
+                                  Cambiar a:
+                                </span>
+                                {issue.replacements.map((rep) => (
+                                  <button
+                                    key={rep}
+                                    type="button"
+                                    onClick={() => handleApplySpellFix(issue, rep)}
+                                    className="text-xs font-bold px-2.5 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-600 text-emerald-800 hover:text-white border border-emerald-200 hover:border-emerald-600 transition cursor-pointer"
+                                  >
+                                    {rep}
+                                  </button>
+                                ))}
+                              </>
+                            ) : (
+                              <span className="text-[11px] text-stone-400 italic">
+                                Sin sugerencia automática
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleIgnoreSpellWord(issue.word)}
+                          className="shrink-0 self-start sm:self-center text-[11px] font-semibold px-2 py-1 rounded-lg text-stone-500 hover:text-stone-800 hover:bg-stone-100 flex items-center gap-1 cursor-pointer"
+                          title={`No volver a marcar "${issue.word}" (útil para palabras dominicanas o artísticas)`}
+                        >
+                          <Ban className="w-3 h-3" />
+                          Ignorar
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Color Legend Bar + Alt+Right-Click hint */}
             <div className="px-5 py-2 bg-white border-b border-stone-100 flex flex-wrap items-center justify-between gap-2 text-[11px]">
@@ -1064,6 +1322,7 @@ export const SongEditor: React.FC<SongEditorProps> = ({
                         onChange={handleActiveSectionBodyChange}
                         allTags={allTags}
                         comments={activeSectionBodyComments}
+                        spellIssues={activeSectionSpellIssues}
                         activeCommentId={commentModal?.commentId ?? null}
                         minHeightClass="min-h-[260px]"
                         onAltRightClickLine={(info) =>
@@ -1156,6 +1415,7 @@ export const SongEditor: React.FC<SongEditorProps> = ({
                     onChange={handleLyricsChange}
                     allTags={allTags}
                     comments={draft.stanzaComments}
+                    spellIssues={visibleSpellIssues}
                     activeCommentId={commentModal?.commentId ?? null}
                     onAltRightClickLine={handleAltRightClickLine}
                     onClickCommentCloud={openViewComment}

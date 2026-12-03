@@ -13,6 +13,7 @@ import {
   PanelRight,
   AlertTriangle,
   X,
+  Film,
 } from 'lucide-react';
 import { auth, googleProvider, isAllowedEmail } from './firebase';
 import {
@@ -398,6 +399,16 @@ export default function App() {
         </div>
 
         <div className="flex items-center gap-2">
+          <a
+            href="./modulo/index.html"
+            className="px-3 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-200 text-xs font-semibold transition flex items-center gap-1.5"
+            title="Abrir el Generador de Videos Musicales y Visualizador de Audio"
+          >
+            <Film className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Generador de Videos</span>
+            <span className="sm:hidden">Videos</span>
+          </a>
+
           <button
             type="button"
             onClick={() => setShowGuide(true)}
