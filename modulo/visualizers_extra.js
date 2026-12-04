@@ -32,6 +32,7 @@
     { id: 'reflectivePeakMirror', label: '48. Ecualizador Espejo con Picos Flotantes', short: 'Espejo Picos' },
     { id: 'symmetricCenterCapsules', label: '49. Barras Cápsula Simétricas (Centrada Minimalista)', short: 'Cápsula Simétrica' },
     { id: 'musicalStaffWave', label: '50. Pentagrama Musical Ondulante (Notas Reactivas)', short: 'Pentagrama Notas' },
+    { id: 'perspectiveBicolorMirror', label: '51. Barras Espejo Bicolor con Perspectiva', short: 'Espejo Bicolor 3D' },
   ];
 
   EXTRA_CATALOG.forEach((item) => {
@@ -1380,12 +1381,14 @@
     // ESTILO 47: Cápsulas Huecas Bicolor (Píldoras con Contorno Transparente)
     // ---------------------------------------------------------------------
     hollowBicolorPills(ctx, opts) {
-      const { W, vizX, vizWidth, vizBaselineY, vizMaxH, accent } = opts;
+      const { W, vizX, vizWidth, vizBaselineY, vizMaxH, accent, dualColors } = opts;
       const count = Math.min(34, this.smoothedBars.length);
       const slot = vizWidth / count;
       const pillW = Math.max(7, slot * 0.56);
       const midY = vizBaselineY - vizMaxH * 0.5;
       const strokeScale = W / 1920 + 0.35;
+      const colorA = (dualColors && dualColors.top) || accent.primary;
+      const colorB = (dualColors && dualColors.bottom) || accent.bright;
 
       ctx.save();
       for (let i = 0; i < count; i++) {
@@ -1398,11 +1401,11 @@
         const isAlt = i % 2 === 1;
 
         ctx.save();
-        // Interior 100% transparente: solo contorno grueso alternando color principal y variante aclarada
-        ctx.strokeStyle = isAlt ? accent.bright : accent.primary;
+        // Interior 100% transparente: solo contorno grueso alternando Color 1 y Color 2
+        ctx.strokeStyle = isAlt ? colorB : colorA;
         ctx.lineWidth = Math.max(2.2, 2.8 * strokeScale);
-        ctx.shadowColor = accent.glow;
-        ctx.shadowBlur = (isAlt ? 12 : 8) * strokeScale;
+        ctx.shadowColor = isAlt ? colorB : colorA;
+        ctx.shadowBlur = (isAlt ? 12 : 9) * strokeScale;
         ctx.beginPath();
         if (ctx.roundRect) {
           ctx.roundRect(x, y, pillW, h, radius);
@@ -1676,6 +1679,138 @@
 
         ctx.restore();
       });
+    },
+
+    // ---------------------------------------------------------------------
+    // ESTILO 51: Barras Espejo Bicolor con Perspectiva (100% Transparente)
+    // ---------------------------------------------------------------------
+    perspectiveBicolorMirror(ctx, opts) {
+      const { W, vizX, vizWidth, vizBaselineY, vizMaxH, accent, dualColors } = opts;
+      const topColor = (dualColors && dualColors.top) || '#ff0000';
+      const bottomColor = (dualColors && dualColors.bottom) || '#0066ff';
+      const strokeScale = W / 1920 + 0.35;
+
+      const count = Math.min(46, this.smoothedBars.length);
+      const axisY = vizBaselineY - vizMaxH * 0.5;
+      const maxHalfH = vizMaxH * 0.47;
+
+      // Helper RGB para crear degradados suaves y estelas translúcidas del Color 1 y Color 2
+      const hexToRgba = (hex, alpha) => {
+        const clean = typeof hex === 'string' && /^#[0-9a-fA-F]{6}$/.test(hex) ? hex : '#ffffff';
+        const r = parseInt(clean.slice(1, 3), 16);
+        const g = parseInt(clean.slice(3, 5), 16);
+        const b = parseInt(clean.slice(5, 7), 16);
+        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+      };
+
+      // Pesos geométricos de perspectiva: barras más anchas y separadas a la izquierda (graves),
+      // progresivamente más finas y juntas hacia la derecha (agudos)
+      const weights = new Float32Array(count);
+      let weightSum = 0;
+      for (let i = 0; i < count; i++) {
+        const t = i / Math.max(1, count - 1);
+        const w = 1.75 - t * 1.15; // Izquierda ~1.75x -> Derecha ~0.60x
+        weights[i] = w;
+        weightSum += w;
+      }
+
+      // Buffer persistente de estela inferior para caída suave cuando baja cada barra
+      if (!this.mirrorBottomTrail || this.mirrorBottomTrail.length !== count) {
+        this.mirrorBottomTrail = new Float32Array(count);
+      }
+
+      let cursorX = vizX;
+      ctx.save();
+      for (let i = 0; i < count; i++) {
+        const t = i / Math.max(1, count - 1);
+        const slotW = (weights[i] / weightSum) * vizWidth;
+        // Mayor separación relativa a la izquierda, más juntas a la derecha
+        const fillRatio = 0.52 + t * 0.16;
+        const barW = Math.max(2.6, slotW * fillRatio);
+        const x = cursorX + (slotW - barW) * 0.5;
+        cursorX += slotW;
+
+        const srcIdx = Math.floor(t * (this.smoothedBars.length - 1));
+        const val = this.smoothedBars[srcIdx] || 0;
+        const peakVal = Math.max(val, this.peakCaps[srcIdx] || 0);
+
+        // Física suave de caída para la estela translúcida inferior
+        if (val >= this.mirrorBottomTrail[i]) {
+          this.mirrorBottomTrail[i] = val;
+        } else {
+          this.mirrorBottomTrail[i] = Math.max(val, this.mirrorBottomTrail[i] * 0.945 - 0.004);
+        }
+        const trailVal = Math.max(this.mirrorBottomTrail[i], peakVal * 0.95);
+
+        // Sutil escala de perspectiva en altura (graves ligeramente más imponentes)
+        const perspH = 1.06 - t * 0.22;
+        const topH = Math.max(barW * 0.7, val * maxHalfH * perspH);
+        const botH = Math.max(barW * 0.7, val * maxHalfH * perspH * 0.96);
+        const trailH = Math.max(botH + 4, trailVal * maxHalfH * perspH);
+        const radius = barW * 0.5;
+
+        // 1) Estela de caída suave inferior (sombra translúcida en Color 2)
+        if (trailH > botH + 1) {
+          const trailGrad = ctx.createLinearGradient(0, axisY + botH * 0.5, 0, axisY + trailH);
+          trailGrad.addColorStop(0, hexToRgba(bottomColor, 0.36));
+          trailGrad.addColorStop(1, hexToRgba(bottomColor, 0.02));
+          ctx.save();
+          ctx.fillStyle = trailGrad;
+          ctx.beginPath();
+          if (ctx.roundRect) {
+            ctx.roundRect(x, axisY + 1, barW, trailH, [0, 0, radius, radius]);
+          } else {
+            ctx.rect(x, axisY + 1, barW, trailH);
+          }
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // 2) Mitad inferior: reflejo invertido en Color 2 (Abajo)
+        const botGrad = ctx.createLinearGradient(0, axisY + 1, 0, axisY + 1 + botH);
+        botGrad.addColorStop(0, hexToRgba(bottomColor, 0.92));
+        botGrad.addColorStop(0.7, hexToRgba(bottomColor, 0.68));
+        botGrad.addColorStop(1, hexToRgba(bottomColor, 0.38));
+        ctx.save();
+        ctx.fillStyle = botGrad;
+        ctx.shadowColor = hexToRgba(bottomColor, 0.65);
+        ctx.shadowBlur = 10 * strokeScale;
+        ctx.beginPath();
+        if (ctx.roundRect) {
+          ctx.roundRect(x, axisY + 1, barW, botH, [0, 0, radius, radius]);
+        } else {
+          ctx.rect(x, axisY + 1, barW, botH);
+        }
+        ctx.fill();
+        ctx.restore();
+
+        // 3) Mitad superior: barras principales en Color 1 (Arriba) con brillo sutil
+        const topGrad = ctx.createLinearGradient(0, axisY - topH - 1, 0, axisY - 1);
+        topGrad.addColorStop(0, '#ffffff');
+        topGrad.addColorStop(0.16, topColor);
+        topGrad.addColorStop(1, hexToRgba(topColor, 0.86));
+        ctx.save();
+        ctx.fillStyle = topGrad;
+        ctx.shadowColor = hexToRgba(topColor, 0.8);
+        ctx.shadowBlur = 12 * strokeScale;
+        ctx.beginPath();
+        if (ctx.roundRect) {
+          ctx.roundRect(x, axisY - topH - 1, barW, topH, [radius, radius, 0, 0]);
+        } else {
+          ctx.rect(x, axisY - topH - 1, barW, topH);
+        }
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Eje horizontal central ultrafino y translúcido
+      const axisGrad = ctx.createLinearGradient(vizX, axisY, vizX + vizWidth, axisY);
+      axisGrad.addColorStop(0, hexToRgba(topColor, 0.55));
+      axisGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.35)');
+      axisGrad.addColorStop(1, hexToRgba(bottomColor, 0.55));
+      ctx.fillStyle = axisGrad;
+      ctx.fillRect(vizX, axisY - 0.75, vizWidth, 1.5);
+      ctx.restore();
     },
   };
 

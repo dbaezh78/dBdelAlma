@@ -82,8 +82,9 @@ rules_version = '2';
 //   - logoUrl: string (0..2000 chars, empty string, https:// URL, or firestore://(audio|background|logo)?... pointer)
 //   - logoImageName: string (0..260 chars)
 //   - thumbnailBase64: string (0..120000 chars, empty string or data:image/{jpeg,png,webp};base64,...)
-//   - settings: map (strict 37-key schema: 34 required + 3 optional keys
-//       [customAccentHex (0..16 chars), badgePosX (-100..100), badgePosY (-100..100)],
+//   - settings: map (strict 39-key schema: 34 required + 5 optional keys
+//       [customAccentHex (0..16 chars), dualColorTop (0..16 chars),
+//        dualColorBottom (0..16 chars), badgePosX (-100..100), badgePosY (-100..100)],
 //       covering format, quality, trim, background framing, visualizer, typography,
 //       badge positioning, intro/outro [0..20s], CTA, and MP4 attributes)
 //   - createdAt: timestamp (near request.time on create, immutable)
@@ -490,6 +491,8 @@ service cloud.firestore {
         'wavePosY9x16',
         'accentKey',
         'customAccentHex',
+        'dualColorTop',
+        'dualColorBottom',
         'songTitle',
         'titleFont',
         'titleSize',
@@ -533,6 +536,8 @@ service cloud.firestore {
              isValidNumber(s.wavePosY9x16, 0, 100) &&
              isValidString(s, 'accentKey', 1, 32) &&
              isValidOptionalString(s, 'customAccentHex', 0, 16) &&
+             isValidOptionalString(s, 'dualColorTop', 0, 16) &&
+             isValidOptionalString(s, 'dualColorBottom', 0, 16) &&
              isValidString(s, 'songTitle', 0, 200) &&
              isValidString(s, 'titleFont', 1, 120) &&
              isValidNumber(s.titleSize, 40, 250) &&

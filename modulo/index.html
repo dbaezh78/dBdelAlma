@@ -255,7 +255,7 @@
           </div>
 
           <div class="field">
-            <label>Estilo de Onda / Visualizador (50 estilos con buscador)</label>
+            <label>Estilo de Onda / Visualizador (51 estilos con buscador)</label>
             <div id="visualizerStylePicker" class="word-font-picker"></div>
           </div>
 
@@ -337,6 +337,40 @@
                 />
                 <span class="custom-color-text">Color personalizado</span>
                 <span id="customAccentHexLabel" class="custom-hex-badge">#F43F5E</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Selector doble de colores (visible automáticamente en estilos bicolor) -->
+          <div id="dualColorControls" class="dual-color-box hidden mt-sm">
+            <div class="dual-color-title">🎨 Colores del visualizador bicolor (Tiempo real)</div>
+            <div class="dual-color-grid">
+              <label class="dual-color-item" for="dualColorTopInput">
+                <span class="dual-color-label">Color Superior (Arriba)</span>
+                <div class="dual-color-picker-row">
+                  <input
+                    type="color"
+                    id="dualColorTopInput"
+                    class="custom-color-input"
+                    value="#ff0000"
+                    aria-label="Color Superior"
+                  />
+                  <span id="dualColorTopHex" class="custom-hex-badge">#FF0000</span>
+                </div>
+              </label>
+
+              <label class="dual-color-item" for="dualColorBottomInput">
+                <span class="dual-color-label">Color Inferior / Reflejo</span>
+                <div class="dual-color-picker-row">
+                  <input
+                    type="color"
+                    id="dualColorBottomInput"
+                    class="custom-color-input"
+                    value="#0066ff"
+                    aria-label="Color Inferior o Reflejo"
+                  />
+                  <span id="dualColorBottomHex" class="custom-hex-badge">#0066FF</span>
+                </div>
               </label>
             </div>
           </div>

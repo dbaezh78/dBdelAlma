@@ -232,6 +232,8 @@ function sanitizeSettingsForFirestore(s) {
     wavePosY9x16: clampNum(s.wavePosY9x16, 0, 100, 30),
     accentKey: cleanStr(s.accentKey || 'gold', 32, 'gold') || 'gold',
     customAccentHex: cleanStr(s.customAccentHex || '#f43f5e', 16, '#f43f5e'),
+    dualColorTop: cleanStr(s.dualColorTop || '#ff0000', 16, '#ff0000'),
+    dualColorBottom: cleanStr(s.dualColorBottom || '#0066ff', 16, '#0066ff'),
     songTitle: cleanStr(s.songTitle, 200),
     titleFont: cleanStr(s.titleFont || 'Montserrat', 120, 'Montserrat') || 'Montserrat',
     titleSize: clampNum(s.titleSize, 40, 250, 100),

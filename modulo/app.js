@@ -162,6 +162,8 @@
     wavePosY9x16: 30, // 0% (fondo) .. 100% (arriba) en 9:16 (por defecto sobre zona segura Shorts)
     accentKey: 'gold',
     customAccentHex: '#f43f5e',
+    dualColorTop: '#ff0000',
+    dualColorBottom: '#0066ff',
 
     songTitle: 'Mi Canción del Alma',
     titleFont: 'Montserrat',
@@ -305,6 +307,11 @@
     customAccentSwatch: document.getElementById('customAccentSwatch'),
     customAccentInput: document.getElementById('customAccentInput'),
     customAccentHexLabel: document.getElementById('customAccentHexLabel'),
+    dualColorControls: document.getElementById('dualColorControls'),
+    dualColorTopInput: document.getElementById('dualColorTopInput'),
+    dualColorTopHex: document.getElementById('dualColorTopHex'),
+    dualColorBottomInput: document.getElementById('dualColorBottomInput'),
+    dualColorBottomHex: document.getElementById('dualColorBottomHex'),
 
     songTitleInput: document.getElementById('songTitleInput'),
     titleFontPicker: document.getElementById('titleFontPicker'),
@@ -395,6 +402,22 @@
       els.accentPicker.querySelectorAll('.accent-swatch').forEach((el) => {
         el.classList.toggle('active', el.dataset.accent === state.accentKey);
       });
+    }
+  }
+
+  const DUAL_COLOR_STYLES = new Set(['perspectiveBicolorMirror', 'hollowBicolorPills']);
+
+  function syncDualColorControlsUI() {
+    const topHex = normalizeHexColor(state.dualColorTop, '#ff0000');
+    const botHex = normalizeHexColor(state.dualColorBottom, '#0066ff');
+    state.dualColorTop = topHex;
+    state.dualColorBottom = botHex;
+    if (els.dualColorTopInput) els.dualColorTopInput.value = topHex;
+    if (els.dualColorTopHex) els.dualColorTopHex.textContent = topHex.toUpperCase();
+    if (els.dualColorBottomInput) els.dualColorBottomInput.value = botHex;
+    if (els.dualColorBottomHex) els.dualColorBottomHex.textContent = botHex.toUpperCase();
+    if (els.dualColorControls) {
+      els.dualColorControls.classList.toggle('hidden', !DUAL_COLOR_STYLES.has(state.visualizerStyle));
     }
   }
 
@@ -1098,6 +1121,10 @@
       vizMaxH,
       barCount,
       accent,
+      dualColors: {
+        top: state.dualColorTop,
+        bottom: state.dualColorBottom,
+      },
       energy,
       timeSec: animTime,
     });
@@ -1871,6 +1898,8 @@
       wavePosY9x16: state.wavePosY9x16,
       accentKey: state.accentKey,
       customAccentHex: state.customAccentHex,
+      dualColorTop: state.dualColorTop,
+      dualColorBottom: state.dualColorBottom,
       songTitle: state.songTitle,
       titleFont: state.titleFont,
       titleSize: state.titleSize,
@@ -2188,6 +2217,8 @@
     state.wavePosY9x16 = typeof s.wavePosY9x16 === 'number' ? Math.max(0, Math.min(100, s.wavePosY9x16)) : 30;
     state.accentKey = s.accentKey === 'custom' || ACCENTS[s.accentKey] ? s.accentKey : 'gold';
     state.customAccentHex = normalizeHexColor(s.customAccentHex, '#f43f5e');
+    state.dualColorTop = normalizeHexColor(s.dualColorTop, '#ff0000');
+    state.dualColorBottom = normalizeHexColor(s.dualColorBottom, '#0066ff');
 
     state.songTitle = typeof s.songTitle === 'string' ? s.songTitle : 'Mi Canción del Alma';
     state.titleFont = typeof s.titleFont === 'string' && s.titleFont.trim() ? s.titleFont.trim() : 'Montserrat';
@@ -2237,6 +2268,7 @@
     els.waveScaleVal.textContent = `${state.waveScale}%`;
 
     syncAccentPickerUI();
+    syncDualColorControlsUI();
 
     els.songTitleInput.value = state.songTitle;
     if (titleFontPickerApi) titleFontPickerApi.setValue(state.titleFont);
@@ -3417,13 +3449,14 @@
     // Onda interactiva (arrastre táctil y con ratón en recorte)
     setupWaveformTouchAndMouseTrim();
 
-    // Visualizador (50 estilos con buscador rápido por nombre + flechas ◀ ▶)
+    // Visualizador (51 estilos con buscador rápido por nombre + flechas ◀ ▶)
     visualizerPickerApi = createSearchableVisualizerPicker({
       container: els.visualizerStylePicker,
       catalog: window.DBVideoVisualizer.VISUALIZER_CATALOG,
       initialId: state.visualizerStyle,
       onSelect: (styleId) => {
         state.visualizerStyle = styleId;
+        syncDualColorControlsUI();
       },
     });
 
@@ -3457,6 +3490,7 @@
       btn.addEventListener('click', () => {
         state.accentKey = btn.dataset.accent;
         syncAccentPickerUI();
+    syncDualColorControlsUI();
         if (state.audioBuffer) drawWaveformPreview();
       });
     });
@@ -3466,10 +3500,29 @@
         state.customAccentHex = normalizeHexColor(els.customAccentInput.value, '#f43f5e');
         state.accentKey = 'custom';
         syncAccentPickerUI();
+    syncDualColorControlsUI();
         if (state.audioBuffer) drawWaveformPreview();
       };
       els.customAccentInput.addEventListener('input', applyCustomColor);
       els.customAccentInput.addEventListener('change', applyCustomColor);
+    }
+
+    if (els.dualColorTopInput) {
+      const applyDualTop = () => {
+        state.dualColorTop = normalizeHexColor(els.dualColorTopInput.value, '#ff0000');
+        syncDualColorControlsUI();
+      };
+      els.dualColorTopInput.addEventListener('input', applyDualTop);
+      els.dualColorTopInput.addEventListener('change', applyDualTop);
+    }
+
+    if (els.dualColorBottomInput) {
+      const applyDualBottom = () => {
+        state.dualColorBottom = normalizeHexColor(els.dualColorBottomInput.value, '#0066ff');
+        syncDualColorControlsUI();
+      };
+      els.dualColorBottomInput.addEventListener('input', applyDualBottom);
+      els.dualColorBottomInput.addEventListener('change', applyDualBottom);
     }
 
     // Tipografía y textos (Selector estilo Word: Google Fonts + Fuentes instaladas en PC, sin toUpperCase!)
@@ -3608,11 +3661,14 @@
         state.wavePosY9x16 = 30;
         state.accentKey = 'gold';
         state.customAccentHex = '#f43f5e';
+        state.dualColorTop = '#ff0000';
+        state.dualColorBottom = '#0066ff';
         if (visualizerPickerApi) visualizerPickerApi.setValue('classic');
         els.waveScaleSlider.value = '100';
         els.waveScaleVal.textContent = '100%';
         updateCanvasResolutionAndUI();
         syncAccentPickerUI();
+    syncDualColorControlsUI();
         if (state.audioBuffer) drawWaveformPreview();
       });
     }
@@ -3851,7 +3907,7 @@
     dropdown.className = 'wfp-dropdown hidden';
     dropdown.innerHTML = `
       <div class="wfp-search-wrap">
-        <input type="text" class="wfp-search-input" placeholder="🔍 Buscar entre 50 estilos (ej: Neón, Pentagrama, LED, Espejo, Cápsulas)..." />
+        <input type="text" class="wfp-search-input" placeholder="🔍 Buscar entre 51 estilos (ej: Bicolor, Perspectiva, Pentagrama, LED, Neón)..." />
       </div>
       <div class="wfp-list"></div>
     `;
@@ -3962,6 +4018,7 @@
   updateEncoderBadge();
   updateCanvasResolutionAndUI();
   syncAccentPickerUI();
+  syncDualColorControlsUI();
   syncAttributesInputsFromState();
   bindEvents();
   syncEffectDurationAvailability();
