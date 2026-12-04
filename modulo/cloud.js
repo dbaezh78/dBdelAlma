@@ -218,6 +218,9 @@ function sanitizeSettingsForFirestore(s) {
   const validIntro = ['none', 'fade', 'zoom', 'slide'];
   const validOutro = ['none', 'fade', 'dissolve', 'zoomOut'];
 
+  const validTitleStyles = ['classic', 'gold3d', 'silver3d', 'custom3d'];
+  const validTextEffects = ['none', 'fade', 'zoom', 'typewriter', 'magicStars'];
+
   return {
     format: s.format === '9:16' ? '9:16' : '16:9',
     quality: s.quality === '720' ? '720' : '1080',
@@ -239,20 +242,35 @@ function sanitizeSettingsForFirestore(s) {
     songTitle: cleanStr(s.songTitle, 200),
     titleFont: cleanStr(s.titleFont || 'Montserrat', 120, 'Montserrat') || 'Montserrat',
     titleSize: clampNum(s.titleSize, 40, 400, 100),
-    titleVisualStyle: s.titleVisualStyle === 'gold3d' ? 'gold3d' : 'classic',
+    titleVisualStyle: validTitleStyles.includes(s.titleVisualStyle) ? s.titleVisualStyle : 'classic',
     titleFillColor: cleanStr(s.titleFillColor || '#ffffff', 16, '#ffffff'),
     titleStrokeColor: cleanStr(s.titleStrokeColor || '#000000', 16, '#000000'),
     titleStrokeWidth: clampNum(s.titleStrokeWidth, 0, 30, 4),
     titleDelaySec: clampNum(s.titleDelaySec, 0, 30, 0),
     titleExitSec: clampNum(s.titleExitSec, 0, 86400, 0),
-    titleIntroEffect: ['none', 'fade', 'zoom', 'typewriter', 'magicStars'].includes(
-      s.titleIntroEffect
-    )
-      ? s.titleIntroEffect
-      : 'none',
+    titleIntroEffect: validTextEffects.includes(s.titleIntroEffect) ? s.titleIntroEffect : 'none',
+    titleExitEffect: validTextEffects.includes(s.titleExitEffect) ? s.titleExitEffect : 'fade',
     titleCometEnabled: Boolean(s.titleCometEnabled),
     titleGlowEnabled: Boolean(s.titleGlowEnabled),
     titleGlowIntervalSec: clampNum(s.titleGlowIntervalSec, 2, 30, 6),
+    noteText: cleanStr(s.noteText, 300),
+    noteFont: cleanStr(s.noteFont || 'Montserrat', 120, 'Montserrat') || 'Montserrat',
+    noteSize: clampNum(s.noteSize, 30, 400, 100),
+    notePosX: clampNum(s.notePosX, -100, 100, 0),
+    notePosY: clampNum(s.notePosY, -100, 100, 0),
+    noteVisualStyle: validTitleStyles.includes(s.noteVisualStyle) ? s.noteVisualStyle : 'classic',
+    noteFillColor: cleanStr(s.noteFillColor || '#ffffff', 16, '#ffffff'),
+    noteStrokeColor: cleanStr(s.noteStrokeColor || '#000000', 16, '#000000'),
+    noteStrokeWidth: clampNum(s.noteStrokeWidth, 0, 24, 2),
+    noteBgEnabled: Boolean(s.noteBgEnabled),
+    noteBgColor: cleanStr(s.noteBgColor || '#0f172a', 16, '#0f172a'),
+    noteDelaySec: clampNum(s.noteDelaySec, 0, 86400, 0),
+    noteExitSec: clampNum(s.noteExitSec, 0, 86400, 0),
+    noteIntroEffect: validTextEffects.includes(s.noteIntroEffect) ? s.noteIntroEffect : 'none',
+    noteExitEffect: validTextEffects.includes(s.noteExitEffect) ? s.noteExitEffect : 'fade',
+    noteCometEnabled: Boolean(s.noteCometEnabled),
+    noteGlowEnabled: Boolean(s.noteGlowEnabled),
+    noteGlowIntervalSec: clampNum(s.noteGlowIntervalSec, 2, 30, 6),
     loopPreview: Boolean(s.loopPreview),
     channelName: cleanStr(s.channelName, 120),
     channelSubtitle: cleanStr(s.channelSubtitle, 120),

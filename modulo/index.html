@@ -407,14 +407,16 @@
                 <label for="titleSizeSlider">Tamaño del título</label>
                 <span id="titleSizeVal" class="mono-hint">100%</span>
               </div>
-              <input type="range" id="titleSizeSlider" min="60" max="400" step="2" value="100" />
+              <input type="range" id="titleSizeSlider" min="40" max="400" step="2" value="100" />
             </div>
 
             <div class="field mt-xs">
-              <label for="titleVisualStyleSelect">Estilo visual del Título</label>
+              <label for="titleVisualStyleSelect">Acabado / Relieve del Título</label>
               <select id="titleVisualStyleSelect">
-                <option value="classic" selected>Clásico (Relleno + Contorno plano)</option>
-                <option value="gold3d">✨ 3D Dorado Extruido Brillante</option>
+                <option value="classic" selected>Clásico Plano / Contorno</option>
+                <option value="gold3d">✨ 3D Dorado Metálico con Bisel Plateado (Lujo)</option>
+                <option value="silver3d">🪩 3D Plateado / Cromo Brillante</option>
+                <option value="custom3d">🎨 3D Personalizado (Relleno + Borde como extrusión 3D)</option>
               </select>
             </div>
 
@@ -468,8 +470,8 @@
 
             <div class="slider-item mt-xs">
               <div class="slider-head">
-                <label for="titleExitSlider">Salida del título (segundos)</label>
-                <span id="titleExitVal" class="mono-hint">Al final</span>
+                <label for="titleExitSlider">Tiempo de salida / ocultar (segundos)</label>
+                <span id="titleExitVal" class="mono-hint">Nunca ocultar</span>
               </div>
               <input type="range" id="titleExitSlider" min="0" max="60" step="0.5" value="0" />
             </div>
@@ -482,6 +484,17 @@
                 <option value="zoom">Zoom cinematográfico (Acercamiento / Rebote)</option>
                 <option value="typewriter">Entrada letra a letra (Máquina de escribir)</option>
                 <option value="magicStars">Estrellas mágicas (Destellos y partículas)</option>
+              </select>
+            </div>
+
+            <div class="field mt-xs">
+              <label for="titleExitEffectSelect">Efecto de salida del Título</label>
+              <select id="titleExitEffectSelect">
+                <option value="fade" selected>Desvanecimiento suave (Fade Out)</option>
+                <option value="zoom">Zoom inverso (Alejamiento)</option>
+                <option value="typewriter">Desaparecer letra a letra</option>
+                <option value="magicStars">Estrellas mágicas (Disolución brillante)</option>
+                <option value="none">Directo (Sin efecto)</option>
               </select>
             </div>
 
@@ -585,10 +598,200 @@
           </div>
         </section>
 
-        <!-- 6. Efectos de Entrada y Salida -->
+        <!-- 6. Notas / Texto Flotante (URLs, Créditos o Mensajes) -->
         <section class="card">
           <div class="card-header">
             <span class="step-badge">6</span>
+            <h2>Notas / Texto Flotante (URLs, Créditos)</h2>
+            <button type="button" id="btnResetNote" class="text-btn card-reset-btn">Restablecer</button>
+          </div>
+
+          <div class="field">
+            <label for="noteTextInput">Texto libre, crédito o URL (déjalo vacío para ocultarlo)</label>
+            <textarea
+              id="noteTextInput"
+              class="note-textarea"
+              rows="2"
+              placeholder="Ej: https://www.youtube.com/@dBdelAlma&#10;o resucito.do — Respeta mayúsculas, minúsculas y saltos de línea"
+              maxlength="300"
+            ></textarea>
+          </div>
+
+          <div class="field mt-xs">
+            <label>Fuente de la nota (Google Fonts + Fuentes de tu PC)</label>
+            <div id="noteFontPicker"></div>
+          </div>
+
+          <div class="slider-item mt-xs">
+            <div class="slider-head">
+              <label for="noteSizeSlider">Tamaño de la nota</label>
+              <span id="noteSizeVal" class="mono-hint">100%</span>
+            </div>
+            <input type="range" id="noteSizeSlider" min="30" max="400" step="2" value="100" />
+          </div>
+
+          <div class="slider-item mt-xs">
+            <div class="slider-head">
+              <label for="notePosXSlider">Posición X (Horizontal)</label>
+              <span id="notePosXVal" class="mono-hint">0%</span>
+            </div>
+            <input type="range" id="notePosXSlider" min="-100" max="100" step="1" value="0" />
+          </div>
+
+          <div class="slider-item mt-xs">
+            <div class="slider-head">
+              <label for="notePosYSlider">Posición Y (Vertical)</label>
+              <span id="notePosYVal" class="mono-hint">0%</span>
+            </div>
+            <input type="range" id="notePosYSlider" min="-100" max="100" step="1" value="0" />
+          </div>
+
+          <div class="field mt-xs">
+            <label for="noteVisualStyleSelect">Acabado / Relieve 3D Metálico</label>
+            <select id="noteVisualStyleSelect">
+              <option value="classic" selected>Clásico Plano / Contorno</option>
+              <option value="gold3d">✨ 3D Dorado Metálico con Bisel Plateado (Lujo)</option>
+              <option value="silver3d">🪩 3D Plateado / Cromo Brillante</option>
+              <option value="custom3d">🎨 3D Personalizado (Relleno + Borde como extrusión 3D)</option>
+            </select>
+          </div>
+
+          <!-- Paleta libre de colores (Relleno + Borde) -->
+          <div class="dual-color-grid mt-xs">
+            <label class="dual-color-item" for="noteFillColorInput">
+              <span class="dual-color-label">Color de relleno</span>
+              <div class="dual-color-picker-row">
+                <input
+                  type="color"
+                  id="noteFillColorInput"
+                  class="custom-color-input"
+                  value="#ffffff"
+                  aria-label="Color de relleno de la nota"
+                />
+                <span id="noteFillColorHex" class="custom-hex-badge">#FFFFFF</span>
+              </div>
+            </label>
+
+            <label class="dual-color-item" for="noteStrokeColorInput">
+              <span class="dual-color-label">Color de borde</span>
+              <div class="dual-color-picker-row">
+                <input
+                  type="color"
+                  id="noteStrokeColorInput"
+                  class="custom-color-input"
+                  value="#000000"
+                  aria-label="Color de borde de la nota"
+                />
+                <span id="noteStrokeColorHex" class="custom-hex-badge">#000000</span>
+              </div>
+            </label>
+          </div>
+
+          <div class="slider-item mt-xs">
+            <div class="slider-head">
+              <label for="noteStrokeWidthSlider">Grosor del borde (Contorno)</label>
+              <span id="noteStrokeWidthVal" class="mono-hint">2 px</span>
+            </div>
+            <input type="range" id="noteStrokeWidthSlider" min="0" max="12" step="1" value="2" />
+          </div>
+
+          <!-- Fondo / etiqueta translúcida opcional detrás de la nota o URL -->
+          <div class="title-fx-box mt-xs">
+            <label class="toggle-row">
+              <input type="checkbox" id="noteBgEnabledToggle" />
+              <span>🏷️ Activar fondo / etiqueta translúcida detrás de la nota</span>
+            </label>
+            <div id="noteBgColorRow" class="field-row-inline mt-xs">
+              <label for="noteBgColorInput">Color de fondo / etiqueta</label>
+              <div class="dual-color-picker-row">
+                <input
+                  type="color"
+                  id="noteBgColorInput"
+                  class="custom-color-input"
+                  value="#0f172a"
+                  aria-label="Color de fondo de la etiqueta de nota"
+                />
+                <span id="noteBgColorHex" class="custom-hex-badge">#0F172A</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tiempos y efectos de entrada y salida de la Nota -->
+          <div class="slider-item mt-xs">
+            <div class="slider-head">
+              <label for="noteDelaySlider">Aparecer en el segundo</label>
+              <span id="noteDelayVal" class="mono-hint">0.0s</span>
+            </div>
+            <input type="range" id="noteDelaySlider" min="0" max="60" step="0.5" value="0" />
+          </div>
+
+          <div class="slider-item mt-xs">
+            <div class="slider-head">
+              <label for="noteExitSlider">Ocultar en el segundo</label>
+              <span id="noteExitVal" class="mono-hint">Nunca ocultar</span>
+            </div>
+            <input type="range" id="noteExitSlider" min="0" max="60" step="0.5" value="0" />
+          </div>
+
+          <div class="field mt-xs">
+            <label for="noteIntroEffectSelect">Efecto de entrada de la Nota</label>
+            <select id="noteIntroEffectSelect">
+              <option value="none" selected>Sin efecto (Directo)</option>
+              <option value="fade">Desvanecimiento suave (Fade In)</option>
+              <option value="zoom">Zoom cinematográfico (Acercamiento / Rebote)</option>
+              <option value="typewriter">Entrada letra a letra (Máquina de escribir)</option>
+              <option value="magicStars">Estrellas mágicas (Destellos y partículas)</option>
+            </select>
+          </div>
+
+          <div class="field mt-xs">
+            <label for="noteExitEffectSelect">Efecto de salida de la Nota</label>
+            <select id="noteExitEffectSelect">
+              <option value="fade" selected>Desvanecimiento suave (Fade Out)</option>
+              <option value="zoom">Zoom inverso (Alejamiento)</option>
+              <option value="typewriter">Desaparecer letra a letra</option>
+              <option value="magicStars">Estrellas mágicas (Disolución brillante)</option>
+              <option value="none">Directo (Sin efecto)</option>
+            </select>
+          </div>
+
+          <button type="button" id="btnTestNoteIntro" class="chip-btn mt-xs" style="width: 100%; padding: 7px 10px;">
+            ✨ Probar entrada de la nota
+          </button>
+
+          <!-- Efectos continuos sobre la Nota: Cometa + Destello periódico -->
+          <div class="title-fx-box mt-xs">
+            <label class="toggle-row">
+              <input type="checkbox" id="noteCometToggle" />
+              <span>☄️ Efecto cometa en la nota (cruzando por delante)</span>
+            </label>
+
+            <label class="toggle-row mt-xs">
+              <input type="checkbox" id="noteGlowToggle" />
+              <span>✨ Iluminar nota periódicamente</span>
+            </label>
+
+            <div id="noteGlowIntervalRow" class="field-row-inline mt-xs">
+              <label for="noteGlowIntervalInput">Cada cuántos segundos iluminar</label>
+              <div class="inline-num-wrap">
+                <input
+                  type="number"
+                  id="noteGlowIntervalInput"
+                  min="2"
+                  max="30"
+                  step="1"
+                  value="6"
+                />
+                <span class="mono-hint">seg</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 7. Efectos de Entrada y Salida -->
+        <section class="card">
+          <div class="card-header">
+            <span class="step-badge">7</span>
             <h2>Efectos de Entrada y Salida</h2>
             <button type="button" id="btnResetEffects" class="text-btn card-reset-btn">Restablecer</button>
           </div>
@@ -654,10 +857,10 @@
           </div>
         </section>
 
-        <!-- 7. Call-to-Action Animado: Like y Suscribirse -->
+        <!-- 8. Call-to-Action Animado: Like y Suscribirse -->
         <section class="card">
           <div class="card-header">
-            <span class="step-badge">7</span>
+            <span class="step-badge">8</span>
             <h2>Animación Like y Suscribirse</h2>
             <button type="button" id="btnResetCta" class="text-btn card-reset-btn">Restablecer</button>
           </div>
@@ -698,10 +901,10 @@
           </button>
         </section>
 
-        <!-- 8. Atributos (Metadatos MP4 para Windows Explorer) -->
+        <!-- 9. Atributos (Metadatos MP4 para Windows Explorer) -->
         <section class="card">
           <div class="card-header">
-            <span class="step-badge">8</span>
+            <span class="step-badge">9</span>
             <h2>Atributos (Propiedades del MP4)</h2>
             <button type="button" id="btnResetAttributes" class="text-btn card-reset-btn">Restablecer</button>
           </div>
@@ -844,7 +1047,7 @@
               </label>
               <label class="toggle-row">
                 <input type="checkbox" id="previewLoopToggle" />
-                <span>🔁 Repetir audio en bucle (Vista previa)</span>
+                <span>🔁 Repetir audio en bucle (Loop)</span>
               </label>
             </div>
             <span class="filename-preview">

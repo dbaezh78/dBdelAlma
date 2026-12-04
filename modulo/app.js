@@ -61,6 +61,17 @@
     return `#${toH(r)}${toH(g)}${toH(bl)}`;
   }
 
+  function hexToRgba(hex, alpha = 1) {
+    const clean = normalizeHexColor(hex, '#0f172a');
+    const r = parseInt(clean.slice(1, 3), 16);
+    const g = parseInt(clean.slice(3, 5), 16);
+    const b = parseInt(clean.slice(5, 7), 16);
+    return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, Number(alpha) || 0))})`;
+  }
+
+  const VALID_TEXT_STYLES = ['classic', 'gold3d', 'silver3d', 'custom3d'];
+  const VALID_TEXT_EFFECTS = ['none', 'fade', 'zoom', 'typewriter', 'magicStars'];
+
   function buildCustomAccent(hex) {
     const safeHex = normalizeHexColor(hex, '#f43f5e');
     const r = parseInt(safeHex.slice(1, 3), 16);
@@ -178,18 +189,40 @@
 
     songTitle: 'Mi Canción del Alma',
     titleFont: 'Montserrat',
-    titleSize: 100, // 60..400 (%)
-    titleVisualStyle: 'classic', // 'classic' | 'gold3d'
+    titleSize: 100, // 40..400 (%)
+    titleVisualStyle: 'classic', // 'classic' | 'gold3d' | 'silver3d' | 'custom3d'
     titleFillColor: '#ffffff',
     titleStrokeColor: '#000000',
     titleStrokeWidth: 4, // 0..24 px
     titleDelaySec: 0, // 0..30 seg
-    titleExitSec: 0, // 0 = hasta el final; >0 = segundo exacto de desaparición
+    titleExitSec: 0, // 0 = nunca ocultar; >0 = segundo exacto de desaparición
     titleIntroEffect: 'none', // 'none' | 'fade' | 'zoom' | 'typewriter' | 'magicStars'
+    titleExitEffect: 'fade', // 'none' | 'fade' | 'zoom' | 'typewriter' | 'magicStars'
     titleCometEnabled: false,
     titleGlowEnabled: false,
     titleGlowIntervalSec: 6, // 2..30 seg
     manualTitleTestStartSec: null,
+
+    // Notas / Texto Flotante libre (URLs, créditos, mensajes)
+    noteText: '',
+    noteFont: 'Montserrat',
+    noteSize: 100, // 30..400 (%)
+    notePosX: 0, // -100..100 (%)
+    notePosY: 0, // -100..100 (%)
+    noteVisualStyle: 'classic', // 'classic' | 'gold3d' | 'silver3d' | 'custom3d'
+    noteFillColor: '#ffffff',
+    noteStrokeColor: '#000000',
+    noteStrokeWidth: 2, // 0..12 px
+    noteBgEnabled: false,
+    noteBgColor: '#0f172a',
+    noteDelaySec: 0, // 0..60+ seg
+    noteExitSec: 0, // 0 = nunca ocultar
+    noteIntroEffect: 'none',
+    noteExitEffect: 'fade',
+    noteCometEnabled: false,
+    noteGlowEnabled: false,
+    noteGlowIntervalSec: 6,
+    manualNoteTestStartSec: null,
 
     channelName: 'dB del Alma',
     channelSubtitle: 'Canal Oficial',
@@ -352,11 +385,44 @@
     titleExitSlider: document.getElementById('titleExitSlider'),
     titleExitVal: document.getElementById('titleExitVal'),
     titleIntroEffectSelect: document.getElementById('titleIntroEffectSelect'),
+    titleExitEffectSelect: document.getElementById('titleExitEffectSelect'),
     btnTestTitleIntro: document.getElementById('btnTestTitleIntro'),
     titleCometToggle: document.getElementById('titleCometToggle'),
     titleGlowToggle: document.getElementById('titleGlowToggle'),
     titleGlowIntervalRow: document.getElementById('titleGlowIntervalRow'),
     titleGlowIntervalInput: document.getElementById('titleGlowIntervalInput'),
+
+    btnResetNote: document.getElementById('btnResetNote'),
+    noteTextInput: document.getElementById('noteTextInput'),
+    noteFontPicker: document.getElementById('noteFontPicker'),
+    noteSizeSlider: document.getElementById('noteSizeSlider'),
+    noteSizeVal: document.getElementById('noteSizeVal'),
+    notePosXSlider: document.getElementById('notePosXSlider'),
+    notePosXVal: document.getElementById('notePosXVal'),
+    notePosYSlider: document.getElementById('notePosYSlider'),
+    notePosYVal: document.getElementById('notePosYVal'),
+    noteVisualStyleSelect: document.getElementById('noteVisualStyleSelect'),
+    noteFillColorInput: document.getElementById('noteFillColorInput'),
+    noteFillColorHex: document.getElementById('noteFillColorHex'),
+    noteStrokeColorInput: document.getElementById('noteStrokeColorInput'),
+    noteStrokeColorHex: document.getElementById('noteStrokeColorHex'),
+    noteStrokeWidthSlider: document.getElementById('noteStrokeWidthSlider'),
+    noteStrokeWidthVal: document.getElementById('noteStrokeWidthVal'),
+    noteBgEnabledToggle: document.getElementById('noteBgEnabledToggle'),
+    noteBgColorRow: document.getElementById('noteBgColorRow'),
+    noteBgColorInput: document.getElementById('noteBgColorInput'),
+    noteBgColorHex: document.getElementById('noteBgColorHex'),
+    noteDelaySlider: document.getElementById('noteDelaySlider'),
+    noteDelayVal: document.getElementById('noteDelayVal'),
+    noteExitSlider: document.getElementById('noteExitSlider'),
+    noteExitVal: document.getElementById('noteExitVal'),
+    noteIntroEffectSelect: document.getElementById('noteIntroEffectSelect'),
+    noteExitEffectSelect: document.getElementById('noteExitEffectSelect'),
+    btnTestNoteIntro: document.getElementById('btnTestNoteIntro'),
+    noteCometToggle: document.getElementById('noteCometToggle'),
+    noteGlowToggle: document.getElementById('noteGlowToggle'),
+    noteGlowIntervalRow: document.getElementById('noteGlowIntervalRow'),
+    noteGlowIntervalInput: document.getElementById('noteGlowIntervalInput'),
 
     channelNameInput: document.getElementById('channelNameInput'),
     channelSubtitleInput: document.getElementById('channelSubtitleInput'),
@@ -419,6 +485,7 @@
 
   const ctx = els.canvas.getContext('2d', { alpha: false });
   let titleFontPickerApi = null;
+  let noteFontPickerApi = null;
   let channelFontPickerApi = null;
   let visualizerPickerApi = null;
   let cachedProjectsForModal = [];
@@ -463,14 +530,33 @@
   }
 
   function syncTitleExitSliderBounds() {
-    if (!els.titleExitSlider) return;
     const clipDur = getSelectedDuration();
-    const curVal = Math.max(0, Number(state.titleExitSec) || 0);
-    const dynamicMax = Math.max(60, Math.ceil(clipDur || 0), Math.ceil(curVal));
-    els.titleExitSlider.max = String(dynamicMax);
-    els.titleExitSlider.value = String(curVal);
-    if (els.titleExitVal) {
-      els.titleExitVal.textContent = curVal <= 0 ? 'Al final' : `${curVal.toFixed(1)}s`;
+    if (els.titleExitSlider) {
+      const curVal = Math.max(0, Number(state.titleExitSec) || 0);
+      const dynamicMax = Math.max(60, Math.ceil(clipDur || 0), Math.ceil(curVal));
+      els.titleExitSlider.max = String(dynamicMax);
+      els.titleExitSlider.value = String(curVal);
+      if (els.titleExitVal) {
+        els.titleExitVal.textContent = curVal <= 0 ? 'Nunca ocultar' : `${curVal.toFixed(1)}s`;
+      }
+    }
+    if (els.noteDelaySlider) {
+      const curNoteDelay = Math.max(0, Number(state.noteDelaySec) || 0);
+      const maxDelay = Math.max(60, Math.ceil(clipDur || 0), Math.ceil(curNoteDelay));
+      els.noteDelaySlider.max = String(maxDelay);
+      els.noteDelaySlider.value = String(curNoteDelay);
+      if (els.noteDelayVal) {
+        els.noteDelayVal.textContent = `${curNoteDelay.toFixed(1)}s`;
+      }
+    }
+    if (els.noteExitSlider) {
+      const curNoteExit = Math.max(0, Number(state.noteExitSec) || 0);
+      const maxExit = Math.max(60, Math.ceil(clipDur || 0), Math.ceil(curNoteExit));
+      els.noteExitSlider.max = String(maxExit);
+      els.noteExitSlider.value = String(curNoteExit);
+      if (els.noteExitVal) {
+        els.noteExitVal.textContent = curNoteExit <= 0 ? 'Nunca ocultar' : `${curNoteExit.toFixed(1)}s`;
+      }
     }
   }
 
@@ -479,7 +565,15 @@
     const strokeHex = normalizeHexColor(state.titleStrokeColor, '#000000');
     state.titleFillColor = fillHex;
     state.titleStrokeColor = strokeHex;
-    state.titleVisualStyle = state.titleVisualStyle === 'gold3d' ? 'gold3d' : 'classic';
+    state.titleVisualStyle = VALID_TEXT_STYLES.includes(state.titleVisualStyle)
+      ? state.titleVisualStyle
+      : 'classic';
+    state.titleIntroEffect = VALID_TEXT_EFFECTS.includes(state.titleIntroEffect)
+      ? state.titleIntroEffect
+      : 'none';
+    state.titleExitEffect = VALID_TEXT_EFFECTS.includes(state.titleExitEffect)
+      ? state.titleExitEffect
+      : 'fade';
     if (els.titleVisualStyleSelect) els.titleVisualStyleSelect.value = state.titleVisualStyle;
     if (els.titleFillColorInput) els.titleFillColorInput.value = fillHex;
     if (els.titleFillColorHex) els.titleFillColorHex.textContent = fillHex.toUpperCase();
@@ -491,6 +585,7 @@
     if (els.titleDelayVal) els.titleDelayVal.textContent = `${Number(state.titleDelaySec).toFixed(1)}s`;
     syncTitleExitSliderBounds();
     if (els.titleIntroEffectSelect) els.titleIntroEffectSelect.value = state.titleIntroEffect;
+    if (els.titleExitEffectSelect) els.titleExitEffectSelect.value = state.titleExitEffect;
     if (els.titleCometToggle) els.titleCometToggle.checked = Boolean(state.titleCometEnabled);
     if (els.titleGlowToggle) els.titleGlowToggle.checked = Boolean(state.titleGlowEnabled);
     if (els.titleGlowIntervalInput) {
@@ -502,6 +597,58 @@
     }
     if (els.previewLoopToggle) {
       els.previewLoopToggle.checked = Boolean(state.loopPreview);
+    }
+  }
+
+  function syncNoteControlsUI() {
+    const fillHex = normalizeHexColor(state.noteFillColor, '#ffffff');
+    const strokeHex = normalizeHexColor(state.noteStrokeColor, '#000000');
+    const bgHex = normalizeHexColor(state.noteBgColor, '#0f172a');
+    state.noteFillColor = fillHex;
+    state.noteStrokeColor = strokeHex;
+    state.noteBgColor = bgHex;
+    state.noteVisualStyle = VALID_TEXT_STYLES.includes(state.noteVisualStyle)
+      ? state.noteVisualStyle
+      : 'classic';
+    state.noteIntroEffect = VALID_TEXT_EFFECTS.includes(state.noteIntroEffect)
+      ? state.noteIntroEffect
+      : 'none';
+    state.noteExitEffect = VALID_TEXT_EFFECTS.includes(state.noteExitEffect)
+      ? state.noteExitEffect
+      : 'fade';
+
+    if (els.noteTextInput) els.noteTextInput.value = state.noteText || '';
+    if (els.noteSizeSlider) els.noteSizeSlider.value = String(state.noteSize);
+    if (els.noteSizeVal) els.noteSizeVal.textContent = `${state.noteSize}%`;
+    if (els.notePosXSlider) els.notePosXSlider.value = String(state.notePosX);
+    if (els.notePosXVal) els.notePosXVal.textContent = `${state.notePosX}%`;
+    if (els.notePosYSlider) els.notePosYSlider.value = String(state.notePosY);
+    if (els.notePosYVal) els.notePosYVal.textContent = `${state.notePosY}%`;
+    if (els.noteVisualStyleSelect) els.noteVisualStyleSelect.value = state.noteVisualStyle;
+    if (els.noteFillColorInput) els.noteFillColorInput.value = fillHex;
+    if (els.noteFillColorHex) els.noteFillColorHex.textContent = fillHex.toUpperCase();
+    if (els.noteStrokeColorInput) els.noteStrokeColorInput.value = strokeHex;
+    if (els.noteStrokeColorHex) els.noteStrokeColorHex.textContent = strokeHex.toUpperCase();
+    if (els.noteStrokeWidthSlider) els.noteStrokeWidthSlider.value = String(state.noteStrokeWidth);
+    if (els.noteStrokeWidthVal) els.noteStrokeWidthVal.textContent = `${state.noteStrokeWidth} px`;
+    if (els.noteBgEnabledToggle) els.noteBgEnabledToggle.checked = Boolean(state.noteBgEnabled);
+    if (els.noteBgColorInput) {
+      els.noteBgColorInput.value = bgHex;
+      els.noteBgColorInput.disabled = !state.noteBgEnabled;
+    }
+    if (els.noteBgColorHex) els.noteBgColorHex.textContent = bgHex.toUpperCase();
+    if (els.noteBgColorRow) els.noteBgColorRow.style.opacity = state.noteBgEnabled ? '1' : '0.45';
+    syncTitleExitSliderBounds();
+    if (els.noteIntroEffectSelect) els.noteIntroEffectSelect.value = state.noteIntroEffect;
+    if (els.noteExitEffectSelect) els.noteExitEffectSelect.value = state.noteExitEffect;
+    if (els.noteCometToggle) els.noteCometToggle.checked = Boolean(state.noteCometEnabled);
+    if (els.noteGlowToggle) els.noteGlowToggle.checked = Boolean(state.noteGlowEnabled);
+    if (els.noteGlowIntervalInput) {
+      els.noteGlowIntervalInput.value = String(state.noteGlowIntervalSec);
+      els.noteGlowIntervalInput.disabled = !state.noteGlowEnabled;
+    }
+    if (els.noteGlowIntervalRow) {
+      els.noteGlowIntervalRow.style.opacity = state.noteGlowEnabled ? '1' : '0.45';
     }
   }
 
@@ -1325,6 +1472,20 @@
       animTime,
     });
 
+    // =====================================================================
+    // 4B. NOTA / TEXTO FLOTANTE LIBRE (URLs, CRÉDITOS, MENSAJES EN X/Y)
+    // =====================================================================
+    drawFloatingNote(ctx, {
+      W,
+      H,
+      isVertical,
+      accent,
+      elapsedSec,
+      animTime,
+      isActiveAudio,
+      isExporting,
+    });
+
     ctx.restore(); // Fin HUD
 
     // =====================================================================
@@ -1345,6 +1506,615 @@
     ctx.restore();
   }
 
+  // =========================================================================
+  // MOTOR COMPARTIDO DE TEXTO 3D METÁLICO / CLÁSICO + ENTRADA/SALIDA + VFX
+  // (Usado tanto por el Título principal como por Notas / Texto Flotante)
+  // =========================================================================
+  function wrapMultilineText(context, rawText, maxWidth, maxLines = 8) {
+    const paragraphs = String(rawText || '').replace(/\r\n/g, '\n').split('\n');
+    const out = [];
+    for (const para of paragraphs) {
+      if (out.length >= maxLines) break;
+      const trimmed = para.trim();
+      if (!trimmed) {
+        if (out.length > 0 && out.length < maxLines) out.push('');
+        continue;
+      }
+      const words = trimmed.split(/\s+/);
+      let current = '';
+      for (const word of words) {
+        const candidate = current ? `${current} ${word}` : word;
+        if (context.measureText(candidate).width <= maxWidth || !current) {
+          current = candidate;
+        } else {
+          out.push(current);
+          current = word;
+          if (out.length >= maxLines - 1) break;
+        }
+      }
+      if (current && out.length < maxLines) {
+        out.push(current);
+      }
+    }
+    return out.length > 0 ? out.slice(0, maxLines) : [''];
+  }
+
+  function computeTextTimingAndMotion(opts) {
+    const {
+      delaySec,
+      exitSec,
+      introEffect,
+      exitEffect,
+      elapsedSec,
+      animTime,
+      isActiveAudio,
+      isExporting,
+      manualTestStartSec,
+      clearManualTest,
+      fontSize,
+      totalChars,
+      glowEnabled,
+      glowIntervalSec,
+    } = opts;
+
+    let enterAgeSec = 999;
+    let isTestingIntro = false;
+    if (!isExporting && manualTestStartSec !== null) {
+      const testAge = performance.now() / 1000 - manualTestStartSec;
+      if (testAge <= 2.7) {
+        enterAgeSec = Math.max(0, testAge);
+        isTestingIntro = true;
+      } else if (typeof clearManualTest === 'function') {
+        clearManualTest();
+      }
+    }
+
+    let exitOutRaw = 0;
+    if (!isTestingIntro && (isActiveAudio || isExporting)) {
+      if (elapsedSec < delaySec) {
+        return { visible: false };
+      }
+      if (exitSec > 0 && elapsedSec >= exitSec) {
+        return { visible: false };
+      }
+      enterAgeSec = Math.max(0, elapsedSec - delaySec);
+      if (exitSec > 0 && exitEffect !== 'none') {
+        const visibleSpan = Math.max(0.25, exitSec - delaySec);
+        const exitDur = Math.min(0.95, Math.max(0.25, visibleSpan * 0.45));
+        const exitStart = exitSec - exitDur;
+        if (elapsedSec > exitStart) {
+          exitOutRaw = Math.max(0, Math.min(1, (elapsedSec - exitStart) / exitDur));
+        }
+      }
+    }
+
+    let alphaMul = 1;
+    let scaleMul = 1;
+    let offsetY = 0;
+    let magicStarPhase = -1;
+    let charRevealLimit = Infinity;
+
+    if (introEffect === 'fade' && enterAgeSec < 1.45) {
+      const p = easeOutCubic(enterAgeSec / 1.45);
+      alphaMul = p;
+      offsetY = (1 - p) * (fontSize * 0.24);
+    } else if (introEffect === 'zoom' && enterAgeSec < 1.35) {
+      const p = enterAgeSec / 1.35;
+      scaleMul = 0.52 + 0.48 * easeOutBack(p);
+      alphaMul = easeOutCubic(Math.min(1, p * 1.45));
+    } else if (introEffect === 'typewriter') {
+      const revealDur = Math.max(0.75, Math.min(2.2, Math.max(1, totalChars) * 0.068));
+      if (enterAgeSec < revealDur) {
+        charRevealLimit = Math.max(1, Math.floor((enterAgeSec / revealDur) * totalChars) + 1);
+      }
+    } else if (introEffect === 'magicStars' && enterAgeSec < 2.35) {
+      const textP = easeOutCubic(Math.min(1, enterAgeSec / 1.35));
+      alphaMul = textP;
+      scaleMul = 0.88 + 0.12 * textP;
+      magicStarPhase = enterAgeSec / 2.35;
+    }
+
+    // Animación de salida independiente según el selector "Efecto de salida"
+    if (exitOutRaw > 0 && exitEffect !== 'none') {
+      const outEased = exitOutRaw * exitOutRaw * exitOutRaw;
+      if (exitEffect === 'zoom') {
+        scaleMul *= 1 - 0.36 * outEased;
+        alphaMul *= 1 - outEased;
+      } else if (exitEffect === 'typewriter') {
+        const remainingOut = Math.max(0, Math.ceil((1 - exitOutRaw) * totalChars));
+        charRevealLimit = Math.min(charRevealLimit, remainingOut);
+        if (exitOutRaw > 0.72) {
+          alphaMul *= Math.max(0, 1 - (exitOutRaw - 0.72) / 0.28);
+        }
+      } else if (exitEffect === 'magicStars') {
+        alphaMul *= 1 - outEased;
+        scaleMul *= 1 + 0.08 * outEased;
+        magicStarPhase = Math.max(magicStarPhase, exitOutRaw);
+      } else {
+        // 'fade' (desvanecimiento suave)
+        alphaMul *= 1 - outEased;
+        offsetY -= outEased * (fontSize * 0.2);
+      }
+    }
+
+    let glowPulse = 0;
+    if (glowEnabled) {
+      const interval = Math.max(2, Math.min(30, Number(glowIntervalSec) || 6));
+      const glowClock = isActiveAudio || isExporting ? Math.max(0, elapsedSec - delaySec) : animTime;
+      const pulseDur = Math.min(1.4, interval * 0.55);
+      const phase = glowClock % interval;
+      if (phase < pulseDur) {
+        glowPulse = Math.sin((phase / pulseDur) * Math.PI);
+      }
+    }
+
+    return {
+      visible: true,
+      alphaMul: Math.max(0, Math.min(1, alphaMul)),
+      scaleMul,
+      offsetY,
+      magicStarPhase,
+      charRevealLimit,
+      glowPulse,
+    };
+  }
+
+  function drawStyledMetallicOrClassicLine(context, opts) {
+    const {
+      text,
+      tx,
+      ty,
+      fontSize,
+      visualStyle,
+      fillHex,
+      strokeHex,
+      strokeSetting,
+      glowPulse,
+      accent,
+      animTime,
+      boxLeft,
+      maxLineW,
+    } = opts;
+    if (!text) return;
+
+    const is3d = visualStyle === 'gold3d' || visualStyle === 'silver3d' || visualStyle === 'custom3d';
+    const scaledStrokeW =
+      strokeSetting > 0 ? Math.max(1.5, strokeSetting * (fontSize / 58) * 1.65) : 0;
+
+    context.save();
+    context.lineJoin = 'round';
+    context.lineCap = 'round';
+    context.miterLimit = 2;
+
+    if (is3d) {
+      // =====================================================================
+      // ACABADOS 3D METÁLICOS CON EXTRUSIÓN PROFUNDA, DOBLE BISEL Y DESTELLOS
+      // =====================================================================
+      const depthPx = Math.max(7, Math.round(fontSize * 0.145));
+      const steps = Math.max(10, Math.min(34, Math.round(depthPx * 1.15)));
+      const stepDx = (depthPx * 0.82) / steps;
+      const stepDy = (depthPx * 1.0) / steps;
+      const sideStrokeW = Math.max(1.8, fontSize * 0.036);
+
+      // Paleta de extrusión 3D según acabado elegido
+      let deepShadowFill = '#261002';
+      let glowShadowColor = 'rgba(251, 191, 36, 0.92)';
+      let glowStrokeColor = '#fef08a';
+      let sheenMidRgba = 'rgba(254, 240, 138, 0.36)';
+      let rimColors = ['#ffffff', '#e2e8f0', '#cbd5e1', '#ffffff'];
+      let outerBevelColor = '#94a3b8';
+
+      if (visualStyle === 'silver3d') {
+        deepShadowFill = '#0f172a';
+        glowShadowColor = 'rgba(224, 242, 254, 0.95)';
+        glowStrokeColor = '#e0f2fe';
+        sheenMidRgba = 'rgba(224, 242, 254, 0.42)';
+        rimColors = ['#ffffff', '#f1f5f9', '#bae6fd', '#ffffff'];
+        outerBevelColor = '#64748b';
+      } else if (visualStyle === 'custom3d') {
+        deepShadowFill = mixHexColors(strokeHex, '#000000', 0.72);
+        glowShadowColor = hexToRgba(mixHexColors(strokeHex, '#ffffff', 0.35), 0.92);
+        glowStrokeColor = mixHexColors(strokeHex, '#ffffff', 0.6);
+        sheenMidRgba = hexToRgba(mixHexColors(strokeHex, '#ffffff', 0.55), 0.42);
+        rimColors = [
+          '#ffffff',
+          mixHexColors(strokeHex, '#ffffff', 0.7),
+          mixHexColors(strokeHex, '#ffffff', 0.45),
+          '#ffffff',
+        ];
+        outerBevelColor = mixHexColors(strokeHex, '#000000', 0.25);
+      }
+
+      // 1) Sombra profunda proyectada detrás de la extrusión 3D
+      context.save();
+      context.shadowColor = glowPulse > 0.01 ? glowShadowColor : 'rgba(0, 0, 0, 0.92)';
+      context.shadowBlur =
+        glowPulse > 0.01 ? 24 + glowPulse * 48 : Math.max(16, fontSize * 0.28);
+      context.shadowOffsetX = depthPx * 0.35;
+      context.shadowOffsetY = depthPx * 0.45;
+      context.fillStyle = deepShadowFill;
+      context.fillText(text, tx + steps * stepDx, ty + steps * stepDy);
+      context.restore();
+
+      // 2) Capas de extrusión 3D metálica (de atrás hacia adelante)
+      const sheenWave = ((animTime * 0.42) % 1.8) - 0.4;
+      const sheenCenterX = boxLeft + sheenWave * Math.max(120, maxLineW);
+      const sheenBand = Math.max(55, maxLineW * 0.26);
+
+      const buildExtrudeGrad = (layerFrac, ox, oy) => {
+        const g = context.createLinearGradient(
+          ox,
+          oy - fontSize * 1.02,
+          ox + fontSize * 0.45,
+          oy + fontSize * 0.12
+        );
+        if (visualStyle === 'gold3d') {
+          if (layerFrac > 0.68) {
+            g.addColorStop(0, '#451a03');
+            g.addColorStop(0.45, '#78350f');
+            g.addColorStop(0.78, '#451a03');
+            g.addColorStop(1, '#270e02');
+          } else if (layerFrac > 0.28) {
+            g.addColorStop(0, '#78350f');
+            g.addColorStop(0.32, '#d97706');
+            g.addColorStop(0.55, '#ffd700');
+            g.addColorStop(0.78, '#b45309');
+            g.addColorStop(1, '#581c04');
+          } else {
+            g.addColorStop(0, '#d97706');
+            g.addColorStop(0.28, '#ffd700');
+            g.addColorStop(0.52, '#fef9c3');
+            g.addColorStop(0.75, '#f59e0b');
+            g.addColorStop(1, '#92400e');
+          }
+        } else if (visualStyle === 'silver3d') {
+          if (layerFrac > 0.68) {
+            g.addColorStop(0, '#1e293b');
+            g.addColorStop(0.45, '#475569');
+            g.addColorStop(0.8, '#1e293b');
+            g.addColorStop(1, '#0f172a');
+          } else if (layerFrac > 0.28) {
+            g.addColorStop(0, '#475569');
+            g.addColorStop(0.32, '#cbd5e1');
+            g.addColorStop(0.55, '#ffffff');
+            g.addColorStop(0.78, '#94a3b8');
+            g.addColorStop(1, '#334155');
+          } else {
+            g.addColorStop(0, '#94a3b8');
+            g.addColorStop(0.3, '#e2e8f0');
+            g.addColorStop(0.52, '#ffffff');
+            g.addColorStop(0.76, '#cbd5e1');
+            g.addColorStop(1, '#64748b');
+          }
+        } else {
+          // custom3d: extrusión 3D brillante basada en strokeHex
+          const dark1 = mixHexColors(strokeHex, '#000000', 0.62);
+          const dark2 = mixHexColors(strokeHex, '#000000', 0.36);
+          const bright1 = mixHexColors(strokeHex, '#ffffff', 0.48);
+          const bright2 = mixHexColors(strokeHex, '#ffffff', 0.78);
+          if (layerFrac > 0.68) {
+            g.addColorStop(0, dark1);
+            g.addColorStop(0.5, dark2);
+            g.addColorStop(1, mixHexColors(strokeHex, '#000000', 0.78));
+          } else if (layerFrac > 0.28) {
+            g.addColorStop(0, dark2);
+            g.addColorStop(0.35, strokeHex);
+            g.addColorStop(0.55, bright1);
+            g.addColorStop(0.8, dark2);
+            g.addColorStop(1, dark1);
+          } else {
+            g.addColorStop(0, strokeHex);
+            g.addColorStop(0.3, bright1);
+            g.addColorStop(0.52, bright2);
+            g.addColorStop(0.76, strokeHex);
+            g.addColorStop(1, dark2);
+          }
+        }
+        return g;
+      };
+
+      for (let i = steps; i >= 1; i--) {
+        const frac = i / steps;
+        const ox = tx + i * stepDx;
+        const oy = ty + i * stepDy;
+        const layerGrad = buildExtrudeGrad(frac, ox, oy);
+        context.strokeStyle = layerGrad;
+        context.lineWidth = sideStrokeW;
+        context.strokeText(text, ox, oy);
+        context.fillStyle = layerGrad;
+        context.fillText(text, ox, oy);
+      }
+
+      // Barrido especular metálico recorriendo el relieve 3D
+      const reliefSheenGrad = context.createLinearGradient(
+        sheenCenterX - sheenBand,
+        ty - fontSize,
+        sheenCenterX + sheenBand,
+        ty + depthPx
+      );
+      reliefSheenGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+      reliefSheenGrad.addColorStop(0.42, sheenMidRgba);
+      reliefSheenGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.78)');
+      reliefSheenGrad.addColorStop(0.58, sheenMidRgba);
+      reliefSheenGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+
+      context.save();
+      context.globalCompositeOperation = 'lighter';
+      context.fillStyle = reliefSheenGrad;
+      context.fillText(text, tx + stepDx * 2.2, ty + stepDy * 2.2);
+      context.restore();
+
+      // 3) Doble bisel metálico plateado/brillante rodeando el frente de las letras
+      const rimW =
+        strokeSetting > 0
+          ? Math.max(2, Math.min(fontSize * 0.14, strokeSetting * (fontSize / 62) * 0.88))
+          : Math.max(1.8, fontSize * 0.028);
+
+      // Bisel exterior fino oscuro/metálico para dar contraste de doble borde
+      context.strokeStyle = outerBevelColor;
+      context.lineWidth = rimW * 1.42;
+      context.strokeText(text, tx, ty);
+
+      // Bisel interior luminoso plateado-blanco
+      const rimGrad = context.createLinearGradient(tx, ty - fontSize, tx, ty + 4);
+      rimGrad.addColorStop(0, rimColors[0]);
+      rimGrad.addColorStop(0.35, rimColors[1]);
+      rimGrad.addColorStop(0.65, rimColors[2]);
+      rimGrad.addColorStop(1, rimColors[3]);
+
+      context.strokeStyle = rimGrad;
+      context.lineWidth = rimW;
+      context.strokeText(text, tx, ty);
+
+      // 4) Cara frontal satinada (oscura o respetando cualquier Color de relleno elegido)
+      const frontGrad = context.createLinearGradient(tx, ty - fontSize * 0.98, tx, ty + 4);
+      frontGrad.addColorStop(0, mixHexColors(fillHex, '#ffffff', 0.24));
+      frontGrad.addColorStop(0.42, fillHex);
+      frontGrad.addColorStop(0.6, mixHexColors(fillHex, '#ffffff', 0.1));
+      frontGrad.addColorStop(1, mixHexColors(fillHex, '#000000', 0.28));
+
+      context.fillStyle = frontGrad;
+      context.fillText(text, tx, ty);
+
+      // Reflejo especular diagonal cruzando el frente de las letras
+      const faceSheenGrad = context.createLinearGradient(
+        sheenCenterX - sheenBand * 0.7,
+        ty - fontSize,
+        sheenCenterX + sheenBand * 0.7,
+        ty
+      );
+      faceSheenGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+      faceSheenGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.28)');
+      faceSheenGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      context.save();
+      context.fillStyle = faceSheenGrad;
+      context.fillText(text, tx, ty);
+      context.restore();
+
+      if (glowPulse > 0.04) {
+        context.save();
+        context.globalCompositeOperation = 'lighter';
+        context.globalAlpha *= glowPulse * 0.45;
+        context.shadowColor = glowStrokeColor;
+        context.shadowBlur = 28 * glowPulse;
+        context.strokeStyle = glowStrokeColor;
+        context.lineWidth = rimW * 1.25;
+        context.strokeText(text, tx, ty);
+        context.restore();
+      }
+    } else {
+      // =====================================================================
+      // ESTILO CLÁSICO PLANO / CONTORNO
+      // =====================================================================
+      if (glowPulse > 0.01) {
+        context.shadowColor = accent.glow;
+        context.shadowBlur = 18 + glowPulse * 46;
+        context.shadowOffsetY = 0;
+      } else {
+        context.shadowColor = 'rgba(0, 0, 0, 0.85)';
+        context.shadowBlur = 22;
+        context.shadowOffsetY = 4;
+      }
+
+      if (scaledStrokeW > 0) {
+        context.strokeStyle = strokeHex;
+        context.lineWidth = scaledStrokeW;
+        context.strokeText(text, tx, ty);
+      }
+
+      context.fillStyle = fillHex;
+      context.fillText(text, tx, ty);
+
+      if (glowPulse > 0.04) {
+        context.save();
+        context.globalCompositeOperation = 'lighter';
+        context.globalAlpha *= glowPulse * 0.45;
+        context.shadowColor = '#ffffff';
+        context.shadowBlur = 26 * glowPulse;
+        context.fillStyle = accent.bright;
+        context.fillText(text, tx, ty);
+        context.restore();
+      }
+    }
+
+    context.restore();
+  }
+
+  function drawTextVfxOverlays(context, opts) {
+    const {
+      visualStyle,
+      strokeHex,
+      alphaMul,
+      magicStarPhase,
+      cometEnabled,
+      boxLeft,
+      boxRight,
+      boxTop,
+      boxBottom,
+      boxCenterY,
+      maxLineW,
+      lines,
+      safeBottomY,
+      lineStep,
+      fontSize,
+      accent,
+      elapsedSec,
+      delaySec,
+      animTime,
+      isActiveAudio,
+      isExporting,
+    } = opts;
+
+    const is3d = visualStyle === 'gold3d' || visualStyle === 'silver3d' || visualStyle === 'custom3d';
+
+    // 1) Destellos especulares animados para acabados 3D metálicos
+    if (is3d && alphaMul > 0.35) {
+      const glintCount = 7;
+      const glintAltColor =
+        visualStyle === 'silver3d'
+          ? '#e0f2fe'
+          : visualStyle === 'custom3d'
+            ? mixHexColors(strokeHex, '#ffffff', 0.6)
+            : '#fef08a';
+      const glintShadow =
+        visualStyle === 'silver3d'
+          ? 'rgba(224, 242, 254, 0.95)'
+          : visualStyle === 'custom3d'
+            ? hexToRgba(glintAltColor, 0.95)
+            : 'rgba(254, 240, 138, 0.95)';
+
+      context.save();
+      context.globalCompositeOperation = 'lighter';
+      for (let g = 0; g < glintCount; g++) {
+        const seed = (g + 1) * 2.39996;
+        const speed = 1.6 + (g % 3) * 0.55;
+        const rawWave = Math.sin(animTime * speed + seed * 3.1);
+        if (rawWave <= 0.25) continue;
+        const intensity = Math.pow((rawWave - 0.25) / 0.75, 2.2);
+        const gx = boxLeft + ((g + 0.45) / glintCount) * maxLineW;
+        const lineIdx = g % Math.max(1, lines.length);
+        const lineY = safeBottomY - (lines.length - 1 - lineIdx) * lineStep;
+        const gy = lineY - fontSize * (0.28 + ((g * 37) % 52) / 100);
+        const outerR = Math.max(6, fontSize * (0.11 + (g % 3) * 0.04)) * (0.65 + intensity * 0.65);
+
+        context.shadowColor = glintShadow;
+        context.shadowBlur = 16;
+        drawFourPointStar(
+          context,
+          gx,
+          gy,
+          outerR,
+          outerR * 0.22,
+          animTime * 0.45 + seed,
+          g % 2 === 0 ? '#ffffff' : glintAltColor,
+          intensity * 0.92
+        );
+      }
+      context.restore();
+    }
+
+    // 2) Estrellas mágicas (entrada o salida)
+    if (magicStarPhase >= 0 && magicStarPhase <= 1) {
+      const starCount = 18;
+      context.save();
+      context.globalCompositeOperation = 'lighter';
+      for (let s = 0; s < starCount; s++) {
+        const seed = (s + 1) * 1.6180339;
+        const fracX = (s + 0.5) / starCount;
+        const jitterY = Math.sin(seed * 7.3) * 0.52;
+        const lifeStart = (s % 6) * 0.08;
+        const localP = (magicStarPhase - lifeStart) / 0.62;
+        if (localP <= 0 || localP >= 1) continue;
+
+        const env = Math.sin(localP * Math.PI);
+        const sx = boxLeft - 14 + fracX * (maxLineW + 28) + Math.cos(seed * 4) * localP * 18;
+        const sy = boxCenterY + jitterY * (boxBottom - boxTop + 26) - localP * 24;
+        const outerR = Math.max(6, fontSize * (0.14 + (s % 3) * 0.06)) * (0.65 + env * 0.55);
+        const starColor = s % 3 === 0 ? '#ffffff' : s % 3 === 1 ? accent.bright : accent.primary;
+
+        context.shadowColor = accent.glow;
+        context.shadowBlur = 14;
+        drawFourPointStar(
+          context,
+          sx,
+          sy,
+          outerR,
+          outerR * 0.28,
+          seed + localP * 2.2,
+          starColor,
+          env * 0.95
+        );
+      }
+      context.restore();
+    }
+
+    // 3) Cometa brillante cruzando periódicamente por delante del texto
+    if (cometEnabled && alphaMul > 0.5) {
+      const cometCycle = 4.2;
+      const cometSweepDur = 1.35;
+      const cometClock = isActiveAudio || isExporting ? Math.max(0, elapsedSec - delaySec) : animTime;
+      const cPhase = cometClock % cometCycle;
+
+      if (cPhase < cometSweepDur) {
+        const p = easeInOutQuad(cPhase / cometSweepDur);
+        const fadeEnv = Math.sin((cPhase / cometSweepDur) * Math.PI);
+        const startX = boxLeft - fontSize * 0.9;
+        const endX = boxRight + fontSize * 0.9;
+        const headX = startX + (endX - startX) * p;
+        const headY =
+          boxCenterY -
+          Math.sin(p * Math.PI) * (fontSize * 0.28) +
+          (0.5 - p) * (fontSize * 0.16);
+        const tailLen = Math.max(70, Math.min(260, maxLineW * 0.42));
+        const tailX = headX - tailLen;
+        const tailY = headY + fontSize * 0.08;
+
+        context.save();
+        context.globalCompositeOperation = 'lighter';
+        context.globalAlpha *= fadeEnv;
+
+        const cometGrad = context.createLinearGradient(tailX, tailY, headX, headY);
+        cometGrad.addColorStop(0, 'rgba(255,255,255,0)');
+        cometGrad.addColorStop(0.55, accent.primary);
+        cometGrad.addColorStop(0.86, accent.bright);
+        cometGrad.addColorStop(1, '#ffffff');
+
+        context.strokeStyle = cometGrad;
+        context.lineWidth = Math.max(3, fontSize * 0.085);
+        context.lineCap = 'round';
+        context.shadowColor = accent.glow;
+        context.shadowBlur = 22;
+        context.beginPath();
+        context.moveTo(tailX, tailY);
+        context.quadraticCurveTo((tailX + headX) * 0.5, (tailY + headY) * 0.5 - 6, headX, headY);
+        context.stroke();
+
+        const headR = Math.max(8, fontSize * 0.22);
+        drawFourPointStar(context, headX, headY, headR, headR * 0.25, p * 4.5, '#ffffff', 0.98);
+        context.fillStyle = '#ffffff';
+        context.beginPath();
+        context.arc(headX, headY, Math.max(2.4, fontSize * 0.055), 0, Math.PI * 2);
+        context.fill();
+
+        for (let k = 1; k <= 12; k++) {
+          const frac = k / 13;
+          const jitter = Math.sin(k * 9.7 + cometClock * 14) * (fontSize * 0.16 * frac);
+          const px = headX - tailLen * frac;
+          const py = headY + (tailY - headY) * frac + jitter;
+          const pr = Math.max(1.4, (1 - frac) * fontSize * 0.048);
+          context.save();
+          context.globalAlpha *= (1 - frac) * 0.92;
+          context.fillStyle = k % 2 === 0 ? '#ffffff' : accent.bright;
+          context.beginPath();
+          context.arc(px, py, pr, 0, Math.PI * 2);
+          context.fill();
+          context.restore();
+        }
+        context.restore();
+      }
+    }
+  }
+
   function drawAnimatedSongTitle(context, cfg) {
     const {
       W,
@@ -1363,41 +2133,9 @@
 
     const delaySec = Math.max(0, Math.min(30, Number(state.titleDelaySec) || 0));
     const exitSec = Math.max(0, Number(state.titleExitSec) || 0);
-    const effect = state.titleIntroEffect || 'none';
-    const isGold3d = state.titleVisualStyle === 'gold3d';
-
-    // Determinar tiempo local de entrada y salida del título
-    // (soporta prueba manual en reposo + retraso y salida exactos en reproducción/MP4)
-    let enterAgeSec = 999;
-    let isTestingIntro = false;
-    if (!isExporting && state.manualTitleTestStartSec !== null) {
-      const testAge = performance.now() / 1000 - state.manualTitleTestStartSec;
-      if (testAge <= 2.7) {
-        enterAgeSec = Math.max(0, testAge);
-        isTestingIntro = true;
-      } else {
-        state.manualTitleTestStartSec = null;
-      }
-    }
-
-    let exitOutRaw = 0; // 0 = visible, 0..1 = animando salida inversa
-    if (!isTestingIntro && (isActiveAudio || isExporting)) {
-      if (elapsedSec < delaySec) {
-        return; // Aún no llega el segundo de aparición configurado
-      }
-      if (exitSec > 0 && elapsedSec >= exitSec) {
-        return; // El título ya desapareció en el segundo de salida configurado
-      }
-      enterAgeSec = Math.max(0, elapsedSec - delaySec);
-      if (exitSec > 0) {
-        const visibleSpan = Math.max(0.25, exitSec - delaySec);
-        const exitDur = Math.min(0.95, Math.max(0.25, visibleSpan * 0.45));
-        const exitStart = exitSec - exitDur;
-        if (elapsedSec > exitStart) {
-          exitOutRaw = Math.max(0, Math.min(1, (elapsedSec - exitStart) / exitDur));
-        }
-      }
-    }
+    const visualStyle = VALID_TEXT_STYLES.includes(state.titleVisualStyle)
+      ? state.titleVisualStyle
+      : 'classic';
 
     const titleText = (state.songTitle || '').trim() || 'Sin título';
     const titleFontStack = window.DBFontPicker.buildFontStack(state.titleFont);
@@ -1419,9 +2157,36 @@
         : vizWidth * 0.62;
     const maxTitleLines = titleScale > 1.8 ? 3 : 2;
     const lines = wrapCanvasText(context, titleText, maxTitleW, maxTitleLines);
-    const lineStep = titleFontSize * (isVertical ? 1.14 : 1.14);
-    const anchorX = isVertical ? W / 2 : vizX;
+    const totalChars = lines.reduce((sum, l) => sum + l.length, 0);
 
+    const motion = computeTextTimingAndMotion({
+      delaySec,
+      exitSec,
+      introEffect: state.titleIntroEffect || 'none',
+      exitEffect: state.titleExitEffect || 'fade',
+      elapsedSec,
+      animTime,
+      isActiveAudio,
+      isExporting,
+      manualTestStartSec: state.manualTitleTestStartSec,
+      clearManualTest: () => {
+        state.manualTitleTestStartSec = null;
+      },
+      fontSize: titleFontSize,
+      totalChars,
+      glowEnabled: state.titleGlowEnabled,
+      glowIntervalSec: state.titleGlowIntervalSec,
+    });
+
+    if (!motion.visible) {
+      context.restore();
+      return;
+    }
+
+    const { alphaMul, scaleMul, offsetY, magicStarPhase, charRevealLimit, glowPulse } = motion;
+
+    const lineStep = titleFontSize * 1.14;
+    const anchorX = isVertical ? W / 2 : vizX;
     const desiredTitleBottomY = vizBaselineY - vizMaxH - (isVertical ? H * 0.032 : H * 0.025);
     const titleBlockH = (lines.length - 1) * lineStep + titleFontSize;
     const baseMinBottomY = isVertical ? H * 0.28 : H * 0.24;
@@ -1429,7 +2194,6 @@
     const minTitleBottomY = Math.max(baseMinBottomY, dynamicTopSafeY);
     const safeTitleBottomY = Math.max(minTitleBottomY, desiredTitleBottomY);
 
-    // Medir caja delimitadora exacta del título para centrar Zoom, Estrellas Mágicas, Cometa y Brillo
     const lineWidths = lines.map((ln) => context.measureText(ln).width);
     const maxLineW = Math.max(60, ...lineWidths);
     const boxLeft = isVertical ? anchorX - maxLineW / 2 : anchorX;
@@ -1439,266 +2203,14 @@
     const boxCenterX = (boxLeft + boxRight) * 0.5;
     const boxCenterY = (boxTop + boxBottom) * 0.5;
 
-    // Calcular transformaciones según el efecto de entrada elegido
-    let alphaMul = 1;
-    let scaleMul = 1;
-    let offsetY = 0;
-    let magicStarPhase = -1;
-    let charRevealLimit = Infinity;
-    const totalChars = lines.reduce((sum, l) => sum + l.length, 0);
-
-    if (effect === 'fade' && enterAgeSec < 1.45) {
-      const p = easeOutCubic(enterAgeSec / 1.45);
-      alphaMul = p;
-      offsetY = (1 - p) * (titleFontSize * 0.24);
-    } else if (effect === 'zoom' && enterAgeSec < 1.35) {
-      const p = enterAgeSec / 1.35;
-      scaleMul = 0.52 + 0.48 * easeOutBack(p);
-      alphaMul = easeOutCubic(Math.min(1, p * 1.45));
-    } else if (effect === 'typewriter') {
-      const revealDur = Math.max(0.75, Math.min(2.2, totalChars * 0.068));
-      if (enterAgeSec < revealDur) {
-        charRevealLimit = Math.max(1, Math.floor((enterAgeSec / revealDur) * totalChars) + 1);
-      }
-    } else if (effect === 'magicStars' && enterAgeSec < 2.35) {
-      const textP = easeOutCubic(Math.min(1, enterAgeSec / 1.35));
-      alphaMul = textP;
-      scaleMul = 0.88 + 0.12 * textP;
-      magicStarPhase = enterAgeSec / 2.35; // 0..1
-    }
-
-    // Aplicar animación inversa de salida si se configuró "Salida del título (segundos)"
-    if (exitOutRaw > 0) {
-      const outEased = exitOutRaw * exitOutRaw * exitOutRaw;
-      if (effect === 'zoom') {
-        scaleMul *= 1 - 0.34 * outEased;
-        alphaMul *= 1 - outEased;
-      } else if (effect === 'typewriter') {
-        const remainingOut = Math.max(0, Math.ceil((1 - exitOutRaw) * totalChars));
-        charRevealLimit = Math.min(charRevealLimit, remainingOut);
-        if (exitOutRaw > 0.72) {
-          alphaMul *= Math.max(0, 1 - (exitOutRaw - 0.72) / 0.28);
-        }
-      } else if (effect === 'magicStars') {
-        alphaMul *= 1 - outEased;
-        scaleMul *= 1 + 0.08 * outEased;
-        magicStarPhase = Math.max(magicStarPhase, exitOutRaw);
-      } else {
-        alphaMul *= 1 - outEased;
-        offsetY -= outEased * (titleFontSize * 0.2);
-      }
-    }
-
-    // Calcular pulso de iluminación periódica configurable (2s..30s)
-    let glowPulse = 0;
-    if (state.titleGlowEnabled) {
-      const interval = Math.max(2, Math.min(30, Number(state.titleGlowIntervalSec) || 6));
-      const glowClock = isActiveAudio || isExporting ? Math.max(0, elapsedSec - delaySec) : animTime;
-      const pulseDur = Math.min(1.4, interval * 0.55);
-      const phase = glowClock % interval;
-      if (phase < pulseDur) {
-        glowPulse = Math.sin((phase / pulseDur) * Math.PI);
-      }
-    }
-
-    const fillHex = normalizeHexColor(state.titleFillColor, isGold3d ? '#111114' : '#ffffff');
+    const fillHex = normalizeHexColor(
+      state.titleFillColor,
+      visualStyle === 'gold3d' ? '#111114' : '#ffffff'
+    );
     const strokeHex = normalizeHexColor(state.titleStrokeColor, '#000000');
     const strokeSetting = Math.max(0, Math.min(30, Number(state.titleStrokeWidth) || 0));
-    const scaledStrokeW =
-      strokeSetting > 0 ? Math.max(1.5, strokeSetting * (titleFontSize / 58) * 1.65) : 0;
 
-    // Función auxiliar que dibuja Clásico (strokeText + fillText) o 3D Dorado Extruido Brillante
-    const drawStyledTitleText = (text, tx, ty) => {
-      if (!text) return;
-      context.save();
-      context.lineJoin = 'round';
-      context.lineCap = 'round';
-      context.miterLimit = 2;
-
-      if (isGold3d) {
-        // =================================================================
-        // ESTILO 3D DORADO EXTRUIDO BRILLANTE (Solo letras, sin ícono detrás)
-        // =================================================================
-        const depthPx = Math.max(8, Math.round(titleFontSize * 0.145));
-        const steps = Math.max(10, Math.min(34, Math.round(depthPx * 1.15)));
-        const stepDx = (depthPx * 0.82) / steps;
-        const stepDy = (depthPx * 1.0) / steps;
-        const sideStrokeW = Math.max(2, titleFontSize * 0.036);
-
-        // 1) Sombra profunda proyectada detrás de la extrusión 3D
-        context.save();
-        context.shadowColor = glowPulse > 0.01 ? 'rgba(251, 191, 36, 0.92)' : 'rgba(0, 0, 0, 0.92)';
-        context.shadowBlur = glowPulse > 0.01 ? 26 + glowPulse * 48 : Math.max(18, titleFontSize * 0.28);
-        context.shadowOffsetX = depthPx * 0.35;
-        context.shadowOffsetY = depthPx * 0.45;
-        context.fillStyle = '#261002';
-        context.fillText(text, tx + steps * stepDx, ty + steps * stepDy);
-        context.restore();
-
-        // 2) Capas de extrusión 3D metálica en degradado oro/ámbar/bronce (de atrás hacia adelante)
-        //    con barrido especular dorado animado recorriendo el relieve
-        const sheenWave = ((animTime * 0.42) % 1.8) - 0.4; // -0.4 .. 1.4
-        const sheenCenterX = boxLeft + sheenWave * Math.max(120, maxLineW);
-        const sheenBand = Math.max(55, maxLineW * 0.26);
-
-        const buildExtrudeGrad = (layerFrac, ox, oy) => {
-          const g = context.createLinearGradient(
-            ox,
-            oy - titleFontSize * 1.02,
-            ox + titleFontSize * 0.45,
-            oy + titleFontSize * 0.12
-          );
-          if (layerFrac > 0.68) {
-            // Fondo profundo bronce oscuro / sombra metálica
-            g.addColorStop(0, '#451a03');
-            g.addColorStop(0.45, '#78350f');
-            g.addColorStop(0.78, '#451a03');
-            g.addColorStop(1, '#270e02');
-          } else if (layerFrac > 0.28) {
-            // Cuerpo medio oro fundido y ámbar brillante
-            g.addColorStop(0, '#92400e');
-            g.addColorStop(0.32, '#f59e0b');
-            g.addColorStop(0.55, '#fde68a');
-            g.addColorStop(0.78, '#b45309');
-            g.addColorStop(1, '#581c04');
-          } else {
-            // Bisel cercano al frente en oro luminoso especular
-            g.addColorStop(0, '#d97706');
-            g.addColorStop(0.3, '#fbbf24');
-            g.addColorStop(0.52, '#fef9c3');
-            g.addColorStop(0.75, '#f59e0b');
-            g.addColorStop(1, '#92400e');
-          }
-          return g;
-        };
-
-        for (let i = steps; i >= 1; i--) {
-          const frac = i / steps;
-          const ox = tx + i * stepDx;
-          const oy = ty + i * stepDy;
-          const layerGrad = buildExtrudeGrad(frac, ox, oy);
-          context.strokeStyle = layerGrad;
-          context.lineWidth = sideStrokeW;
-          context.strokeText(text, ox, oy);
-          context.fillStyle = layerGrad;
-          context.fillText(text, ox, oy);
-        }
-
-        // Brillo metálico animado recorriendo el relieve dorado 3D
-        const reliefSheenGrad = context.createLinearGradient(
-          sheenCenterX - sheenBand,
-          ty - titleFontSize,
-          sheenCenterX + sheenBand,
-          ty + depthPx
-        );
-        reliefSheenGrad.addColorStop(0, 'rgba(255, 250, 210, 0)');
-        reliefSheenGrad.addColorStop(0.42, 'rgba(254, 240, 138, 0.34)');
-        reliefSheenGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.72)');
-        reliefSheenGrad.addColorStop(0.58, 'rgba(251, 191, 36, 0.3)');
-        reliefSheenGrad.addColorStop(1, 'rgba(255, 250, 210, 0)');
-
-        context.save();
-        context.globalCompositeOperation = 'lighter';
-        context.fillStyle = reliefSheenGrad;
-        context.fillText(text, tx + stepDx * 2.2, ty + stepDy * 2.2);
-        context.restore();
-
-        // 3) Bisel / contorno fino plateado-blanco metálico rodeando el frente de las letras
-        const rimW =
-          strokeSetting > 0
-            ? Math.max(2, Math.min(titleFontSize * 0.14, strokeSetting * (titleFontSize / 64) * 0.85))
-            : Math.max(1.8, titleFontSize * 0.028);
-        const silverRimGrad = context.createLinearGradient(tx, ty - titleFontSize, tx, ty + 4);
-        silverRimGrad.addColorStop(0, '#ffffff');
-        silverRimGrad.addColorStop(0.35, '#e2e8f0');
-        silverRimGrad.addColorStop(0.65, '#cbd5e1');
-        silverRimGrad.addColorStop(1, '#ffffff');
-
-        context.strokeStyle = silverRimGrad;
-        context.lineWidth = rimW;
-        context.strokeText(text, tx, ty);
-
-        // 4) Frente oscuro/negro satinado (o respetando el Color de relleno seleccionado)
-        const satinTop = mixHexColors(fillHex, '#ffffff', 0.24);
-        const satinMid = fillHex;
-        const satinBot = mixHexColors(fillHex, '#000000', 0.28);
-        const frontGrad = context.createLinearGradient(tx, ty - titleFontSize * 0.98, tx, ty + 4);
-        frontGrad.addColorStop(0, satinTop);
-        frontGrad.addColorStop(0.42, satinMid);
-        frontGrad.addColorStop(0.6, mixHexColors(fillHex, '#ffffff', 0.1));
-        frontGrad.addColorStop(1, satinBot);
-
-        context.fillStyle = frontGrad;
-        context.fillText(text, tx, ty);
-
-        // Reflejo satinado sutil cruzando el frente de las letras
-        const faceSheenGrad = context.createLinearGradient(
-          sheenCenterX - sheenBand * 0.7,
-          ty - titleFontSize,
-          sheenCenterX + sheenBand * 0.7,
-          ty
-        );
-        faceSheenGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
-        faceSheenGrad.addColorStop(0.5, 'rgba(255, 252, 235, 0.26)');
-        faceSheenGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-        context.save();
-        context.fillStyle = faceSheenGrad;
-        context.fillText(text, tx, ty);
-        context.restore();
-
-        // Resplandor aditivo extra durante el pulso de iluminación periódica
-        if (glowPulse > 0.04) {
-          context.save();
-          context.globalCompositeOperation = 'lighter';
-          context.globalAlpha *= glowPulse * 0.45;
-          context.shadowColor = '#fde68a';
-          context.shadowBlur = 28 * glowPulse;
-          context.strokeStyle = '#fef08a';
-          context.lineWidth = rimW * 1.2;
-          context.strokeText(text, tx, ty);
-          context.restore();
-        }
-      } else {
-        // =================================================================
-        // ESTILO CLÁSICO (Relleno + Contorno plano)
-        // =================================================================
-        if (glowPulse > 0.01) {
-          context.shadowColor = accent.glow;
-          context.shadowBlur = 18 + glowPulse * 46;
-          context.shadowOffsetY = 0;
-        } else {
-          context.shadowColor = 'rgba(0, 0, 0, 0.85)';
-          context.shadowBlur = 22;
-          context.shadowOffsetY = 4;
-        }
-
-        if (scaledStrokeW > 0) {
-          context.strokeStyle = strokeHex;
-          context.lineWidth = scaledStrokeW;
-          context.strokeText(text, tx, ty);
-        }
-
-        context.fillStyle = fillHex;
-        context.fillText(text, tx, ty);
-
-        // Capa de resplandor aditivo suave durante el pulso de iluminación periódica
-        if (glowPulse > 0.04) {
-          context.save();
-          context.globalCompositeOperation = 'lighter';
-          context.globalAlpha *= glowPulse * 0.45;
-          context.shadowColor = '#ffffff';
-          context.shadowBlur = 26 * glowPulse;
-          context.fillStyle = accent.bright;
-          context.fillText(text, tx, ty);
-          context.restore();
-        }
-      }
-      context.restore();
-    };
-
-    context.globalAlpha *= Math.max(0, Math.min(1, alphaMul));
-
-    // Aplicar transformación de zoom / desplazamiento centrada en el título
+    context.globalAlpha *= alphaMul;
     context.translate(boxCenterX, boxCenterY + offsetY);
     context.scale(scaleMul, scaleMul);
     context.translate(-boxCenterX, -boxCenterY);
@@ -1726,178 +2238,307 @@
       context.restore();
     }
 
-    // Dibujar las líneas del título (con soporte exacto para máquina de escribir letra a letra)
+    // Dibujar las líneas del título
     context.font = `${titleWeight} ${titleFontSize}px ${titleFontStack}`;
     context.textAlign = isVertical ? 'center' : 'left';
     context.textBaseline = 'bottom';
+
+    const drawLine = (text, tx, ty) =>
+      drawStyledMetallicOrClassicLine(context, {
+        text,
+        tx,
+        ty,
+        fontSize: titleFontSize,
+        visualStyle,
+        fillHex,
+        strokeHex,
+        strokeSetting,
+        glowPulse,
+        accent,
+        animTime,
+        boxLeft,
+        maxLineW,
+      });
 
     let consumedChars = 0;
     lines.forEach((line, idx) => {
       const yPos = safeTitleBottomY - (lines.length - 1 - idx) * lineStep;
       if (charRevealLimit === Infinity) {
-        drawStyledTitleText(line, anchorX, yPos);
+        drawLine(line, anchorX, yPos);
       } else {
         const remaining = charRevealLimit - consumedChars;
         consumedChars += line.length;
         if (remaining <= 0) return;
         const partial = line.slice(0, remaining);
         if (isVertical) {
-          // Mantener alineación fija desde el borde izquierdo real de la línea centrada
           const fullW = lineWidths[idx] || 0;
           const lineStartX = anchorX - fullW / 2;
           context.save();
           context.textAlign = 'left';
-          drawStyledTitleText(partial, lineStartX, yPos);
+          drawLine(partial, lineStartX, yPos);
           if (remaining < line.length) {
             const curX = lineStartX + context.measureText(partial).width + 4;
             context.fillStyle = accent.bright;
             context.shadowColor = accent.glow;
             context.shadowBlur = 12;
-            context.fillRect(curX, yPos - titleFontSize * 0.86, Math.max(3, titleFontSize * 0.055), titleFontSize * 0.82);
+            context.fillRect(
+              curX,
+              yPos - titleFontSize * 0.86,
+              Math.max(3, titleFontSize * 0.055),
+              titleFontSize * 0.82
+            );
           }
           context.restore();
         } else {
-          drawStyledTitleText(partial, anchorX, yPos);
+          drawLine(partial, anchorX, yPos);
           if (remaining < line.length) {
             const curX = anchorX + context.measureText(partial).width + 4;
             context.save();
             context.fillStyle = accent.bright;
             context.shadowColor = accent.glow;
             context.shadowBlur = 12;
-            context.fillRect(curX, yPos - titleFontSize * 0.86, Math.max(3, titleFontSize * 0.055), titleFontSize * 0.82);
+            context.fillRect(
+              curX,
+              yPos - titleFontSize * 0.86,
+              Math.max(3, titleFontSize * 0.055),
+              titleFontSize * 0.82
+            );
             context.restore();
           }
         }
       }
     });
 
-    // DESTELLOS METÁLICOS ANIMADOS PARA EL ESTILO 3D DORADO EXTRUIDO BRILLANTE
-    if (isGold3d && alphaMul > 0.35) {
-      const glintCount = 7;
-      context.save();
-      context.globalCompositeOperation = 'lighter';
-      for (let g = 0; g < glintCount; g++) {
-        const seed = (g + 1) * 2.39996;
-        const speed = 1.6 + (g % 3) * 0.55;
-        const rawWave = Math.sin(animTime * speed + seed * 3.1);
-        if (rawWave <= 0.25) continue;
-        const intensity = Math.pow((rawWave - 0.25) / 0.75, 2.2);
-        const gx = boxLeft + ((g + 0.45) / glintCount) * maxLineW;
-        const lineIdx = g % lines.length;
-        const lineY = safeTitleBottomY - (lines.length - 1 - lineIdx) * lineStep;
-        const gy = lineY - titleFontSize * (0.28 + ((g * 37) % 52) / 100);
-        const outerR = Math.max(7, titleFontSize * (0.11 + (g % 3) * 0.04)) * (0.65 + intensity * 0.65);
+    drawTextVfxOverlays(context, {
+      visualStyle,
+      strokeHex,
+      alphaMul,
+      magicStarPhase,
+      cometEnabled: state.titleCometEnabled,
+      boxLeft,
+      boxRight,
+      boxTop,
+      boxBottom,
+      boxCenterY,
+      maxLineW,
+      lines,
+      safeBottomY: safeTitleBottomY,
+      lineStep,
+      fontSize: titleFontSize,
+      accent,
+      elapsedSec,
+      delaySec,
+      animTime,
+      isActiveAudio,
+      isExporting,
+    });
 
-        context.shadowColor = 'rgba(254, 240, 138, 0.95)';
-        context.shadowBlur = 16;
-        drawFourPointStar(
-          context,
-          gx,
-          gy,
-          outerR,
-          outerR * 0.22,
-          animTime * 0.45 + seed,
-          g % 2 === 0 ? '#ffffff' : '#fef08a',
-          intensity * 0.92
-        );
-      }
+    context.restore();
+  }
+
+  function drawFloatingNote(context, cfg) {
+    const rawNote = (state.noteText || '').trim();
+    if (!rawNote) return;
+
+    const { W, H, isVertical, accent, elapsedSec, animTime, isActiveAudio, isExporting } = cfg;
+
+    const delaySec = Math.max(0, Number(state.noteDelaySec) || 0);
+    const exitSec = Math.max(0, Number(state.noteExitSec) || 0);
+    const visualStyle = VALID_TEXT_STYLES.includes(state.noteVisualStyle)
+      ? state.noteVisualStyle
+      : 'classic';
+
+    const noteFontStack = window.DBFontPicker.buildFontStack(state.noteFont);
+    const isScriptNote = SCRIPT_FONTS.has(state.noteFont);
+    const noteScale = Math.max(0.3, Math.min(4.0, (state.noteSize || 100) / 100));
+    const baseNotePx = isVertical ? W * 0.036 : H * 0.034;
+    const noteFontSize = Math.max(12, Math.round(baseNotePx * noteScale * (isScriptNote ? 1.18 : 1)));
+    const noteWeight = isScriptNote ? 700 : 700;
+
+    context.save();
+    context.font = `${noteWeight} ${noteFontSize}px ${noteFontStack}`;
+    context.textAlign = 'center';
+    context.textBaseline = 'bottom';
+
+    const maxNoteW = W * 0.88;
+    const lines = wrapMultilineText(context, rawNote, maxNoteW, 6);
+    const totalChars = lines.reduce((sum, l) => sum + l.length, 0);
+
+    const motion = computeTextTimingAndMotion({
+      delaySec,
+      exitSec,
+      introEffect: state.noteIntroEffect || 'none',
+      exitEffect: state.noteExitEffect || 'fade',
+      elapsedSec,
+      animTime,
+      isActiveAudio,
+      isExporting,
+      manualTestStartSec: state.manualNoteTestStartSec,
+      clearManualTest: () => {
+        state.manualNoteTestStartSec = null;
+      },
+      fontSize: noteFontSize,
+      totalChars,
+      glowEnabled: state.noteGlowEnabled,
+      glowIntervalSec: state.noteGlowIntervalSec,
+    });
+
+    if (!motion.visible) {
+      context.restore();
+      return;
+    }
+
+    const { alphaMul, scaleMul, offsetY, magicStarPhase, charRevealLimit, glowPulse } = motion;
+
+    const lineStep = noteFontSize * 1.24;
+    const lineWidths = lines.map((ln) => context.measureText(ln).width);
+    const maxLineW = Math.max(40, ...lineWidths);
+    const blockH = (lines.length - 1) * lineStep + noteFontSize;
+
+    const bgPadX = state.noteBgEnabled ? Math.max(16, Math.round(noteFontSize * 0.62)) : 0;
+    const bgPadY = state.noteBgEnabled ? Math.max(10, Math.round(noteFontSize * 0.36)) : 0;
+    const totalBoxW = maxLineW + bgPadX * 2;
+    const totalBoxH = blockH + bgPadY * 2;
+
+    // Posicionamiento cartesiano libre X (-100%..100%) e Y (-100%..100%)
+    const marginX = Math.round(W * 0.03);
+    const marginY = Math.round(H * 0.03);
+    const minCenterX = Math.min(W * 0.5, marginX + totalBoxW * 0.5);
+    const maxCenterX = Math.max(W * 0.5, W - marginX - totalBoxW * 0.5);
+    const minCenterY = Math.min(H * 0.5, marginY + totalBoxH * 0.5);
+    const maxCenterY = Math.max(H * 0.5, H - marginY - totalBoxH * 0.5);
+
+    const posXNorm = Math.max(-100, Math.min(100, Number(state.notePosX) || 0)) / 100;
+    const posYNorm = Math.max(-100, Math.min(100, Number(state.notePosY) || 0)) / 100;
+
+    const boxCenterX =
+      posXNorm === 0
+        ? W * 0.5
+        : posXNorm < 0
+          ? W * 0.5 + posXNorm * (W * 0.5 - minCenterX)
+          : W * 0.5 + posXNorm * (maxCenterX - W * 0.5);
+
+    const boxCenterY =
+      posYNorm === 0
+        ? H * 0.5
+        : posYNorm < 0
+          ? H * 0.5 + posYNorm * (H * 0.5 - minCenterY)
+          : H * 0.5 + posYNorm * (maxCenterY - H * 0.5);
+
+    const boxLeft = boxCenterX - maxLineW * 0.5;
+    const boxRight = boxCenterX + maxLineW * 0.5;
+    const boxBottom = boxCenterY + blockH * 0.5;
+    const boxTop = boxBottom - blockH;
+
+    const fillHex = normalizeHexColor(
+      state.noteFillColor,
+      visualStyle === 'gold3d' ? '#111114' : '#ffffff'
+    );
+    const strokeHex = normalizeHexColor(state.noteStrokeColor, '#000000');
+    const strokeSetting = Math.max(0, Math.min(24, Number(state.noteStrokeWidth) || 0));
+
+    context.globalAlpha *= alphaMul;
+    context.translate(boxCenterX, boxCenterY + offsetY);
+    context.scale(scaleMul, scaleMul);
+    context.translate(-boxCenterX, -boxCenterY);
+
+    // Etiqueta / píldora translúcida opcional detrás de la nota o URL
+    if (state.noteBgEnabled) {
+      const bgHex = normalizeHexColor(state.noteBgColor, '#0f172a');
+      const pillX = boxLeft - bgPadX;
+      const pillY = boxTop - bgPadY - noteFontSize * 0.08;
+      const pillW = totalBoxW;
+      const pillH = totalBoxH + noteFontSize * 0.16;
+      const pillRadius = Math.min(pillH * 0.5, Math.max(12, noteFontSize * 0.42));
+
+      context.save();
+      context.fillStyle = hexToRgba(bgHex, 0.74);
+      context.strokeStyle = hexToRgba(mixHexColors(bgHex, '#ffffff', 0.45), 0.58);
+      context.lineWidth = Math.max(1.5, noteFontSize * 0.045);
+      context.shadowColor = glowPulse > 0.01 ? accent.glow : 'rgba(0, 0, 0, 0.55)';
+      context.shadowBlur = glowPulse > 0.01 ? 18 + glowPulse * 24 : 18;
+      context.shadowOffsetY = 4;
+      drawRoundedRect(context, pillX, pillY, pillW, pillH, pillRadius);
+      context.fill();
+      context.stroke();
       context.restore();
     }
 
-    // EFECTO DE ENTRADA: Estrellas mágicas destellando alrededor de las letras
-    if (magicStarPhase >= 0 && magicStarPhase <= 1) {
-      const starCount = 18;
-      context.save();
-      context.globalCompositeOperation = 'lighter';
-      for (let s = 0; s < starCount; s++) {
-        const seed = (s + 1) * 1.6180339;
-        const fracX = (s + 0.5) / starCount;
-        const jitterY = Math.sin(seed * 7.3) * 0.52;
-        const lifeStart = (s % 6) * 0.08;
-        const localP = (magicStarPhase - lifeStart) / 0.62;
-        if (localP <= 0 || localP >= 1) continue;
+    context.font = `${noteWeight} ${noteFontSize}px ${noteFontStack}`;
+    context.textAlign = 'center';
+    context.textBaseline = 'bottom';
 
-        const env = Math.sin(localP * Math.PI);
-        const sx = boxLeft - 14 + fracX * (maxLineW + 28) + Math.cos(seed * 4) * localP * 18;
-        const sy = boxCenterY + jitterY * (boxBottom - boxTop + 26) - localP * 24;
-        const outerR = Math.max(6, titleFontSize * (0.14 + (s % 3) * 0.06)) * (0.65 + env * 0.55);
-        const starColor = s % 3 === 0 ? '#ffffff' : s % 3 === 1 ? accent.bright : accent.primary;
+    const drawLine = (text, tx, ty) =>
+      drawStyledMetallicOrClassicLine(context, {
+        text,
+        tx,
+        ty,
+        fontSize: noteFontSize,
+        visualStyle,
+        fillHex,
+        strokeHex,
+        strokeSetting,
+        glowPulse,
+        accent,
+        animTime,
+        boxLeft,
+        maxLineW,
+      });
 
-        context.shadowColor = accent.glow;
-        context.shadowBlur = 14;
-        drawFourPointStar(context, sx, sy, outerR, outerR * 0.28, seed + localP * 2.2, starColor, env * 0.95);
-      }
-      context.restore();
-    }
-
-    // EFECTO CONTINUO: Cometa brillante cruzando periódicamente por delante del título
-    if (state.titleCometEnabled && alphaMul > 0.5) {
-      const cometCycle = 4.2;
-      const cometSweepDur = 1.35;
-      const cometClock = isActiveAudio || isExporting ? Math.max(0, elapsedSec - delaySec) : animTime;
-      const cPhase = cometClock % cometCycle;
-
-      if (cPhase < cometSweepDur) {
-        const p = easeInOutQuad(cPhase / cometSweepDur);
-        const fadeEnv = Math.sin((cPhase / cometSweepDur) * Math.PI);
-        const startX = boxLeft - titleFontSize * 0.9;
-        const endX = boxRight + titleFontSize * 0.9;
-        const headX = startX + (endX - startX) * p;
-        const headY =
-          boxCenterY -
-          Math.sin(p * Math.PI) * (titleFontSize * 0.28) +
-          (0.5 - p) * (titleFontSize * 0.16);
-        const tailLen = Math.max(70, Math.min(260, maxLineW * 0.42));
-        const tailX = headX - tailLen;
-        const tailY = headY + titleFontSize * 0.08;
-
+    let consumedChars = 0;
+    lines.forEach((line, idx) => {
+      const yPos = boxBottom - (lines.length - 1 - idx) * lineStep;
+      if (charRevealLimit === Infinity) {
+        drawLine(line, boxCenterX, yPos);
+      } else {
+        const remaining = charRevealLimit - consumedChars;
+        consumedChars += line.length;
+        if (remaining <= 0) return;
+        const partial = line.slice(0, remaining);
+        const fullW = lineWidths[idx] || 0;
+        const lineStartX = boxCenterX - fullW / 2;
         context.save();
-        context.globalCompositeOperation = 'lighter';
-        context.globalAlpha *= fadeEnv;
-
-        // Estela luminosa del cometa
-        const cometGrad = context.createLinearGradient(tailX, tailY, headX, headY);
-        cometGrad.addColorStop(0, 'rgba(255,255,255,0)');
-        cometGrad.addColorStop(0.55, accent.primary);
-        cometGrad.addColorStop(0.86, accent.bright);
-        cometGrad.addColorStop(1, '#ffffff');
-
-        context.strokeStyle = cometGrad;
-        context.lineWidth = Math.max(3, titleFontSize * 0.085);
-        context.lineCap = 'round';
-        context.shadowColor = accent.glow;
-        context.shadowBlur = 22;
-        context.beginPath();
-        context.moveTo(tailX, tailY);
-        context.quadraticCurveTo((tailX + headX) * 0.5, (tailY + headY) * 0.5 - 6, headX, headY);
-        context.stroke();
-
-        // Núcleo estrella brillante en la cabeza del cometa
-        const headR = Math.max(9, titleFontSize * 0.22);
-        drawFourPointStar(context, headX, headY, headR, headR * 0.25, p * 4.5, '#ffffff', 0.98);
-        context.fillStyle = '#ffffff';
-        context.beginPath();
-        context.arc(headX, headY, Math.max(2.6, titleFontSize * 0.055), 0, Math.PI * 2);
-        context.fill();
-
-        // Partículas chispeantes arrastradas por la estela del cometa
-        for (let k = 1; k <= 12; k++) {
-          const frac = k / 13;
-          const jitter = Math.sin(k * 9.7 + cometClock * 14) * (titleFontSize * 0.16 * frac);
-          const px = headX - tailLen * frac;
-          const py = headY + (tailY - headY) * frac + jitter;
-          const pr = Math.max(1.4, (1 - frac) * titleFontSize * 0.048);
-          context.save();
-          context.globalAlpha *= (1 - frac) * 0.92;
-          context.fillStyle = k % 2 === 0 ? '#ffffff' : accent.bright;
-          context.beginPath();
-          context.arc(px, py, pr, 0, Math.PI * 2);
-          context.fill();
-          context.restore();
+        context.textAlign = 'left';
+        drawLine(partial, lineStartX, yPos);
+        if (remaining < line.length) {
+          const curX = lineStartX + context.measureText(partial).width + 3;
+          context.fillStyle = accent.bright;
+          context.shadowColor = accent.glow;
+          context.shadowBlur = 10;
+          context.fillRect(
+            curX,
+            yPos - noteFontSize * 0.86,
+            Math.max(2.5, noteFontSize * 0.055),
+            noteFontSize * 0.82
+          );
         }
         context.restore();
       }
-    }
+    });
+
+    drawTextVfxOverlays(context, {
+      visualStyle,
+      strokeHex,
+      alphaMul,
+      magicStarPhase,
+      cometEnabled: state.noteCometEnabled,
+      boxLeft,
+      boxRight,
+      boxTop,
+      boxBottom,
+      boxCenterY,
+      maxLineW,
+      lines,
+      safeBottomY: boxBottom,
+      lineStep,
+      fontSize: noteFontSize,
+      accent,
+      elapsedSec,
+      delaySec,
+      animTime,
+      isActiveAudio,
+      isExporting,
+    });
 
     context.restore();
   }
@@ -2539,9 +3180,28 @@
       titleDelaySec: state.titleDelaySec,
       titleExitSec: state.titleExitSec,
       titleIntroEffect: state.titleIntroEffect,
+      titleExitEffect: state.titleExitEffect,
       titleCometEnabled: state.titleCometEnabled,
       titleGlowEnabled: state.titleGlowEnabled,
       titleGlowIntervalSec: state.titleGlowIntervalSec,
+      noteText: state.noteText,
+      noteFont: state.noteFont,
+      noteSize: state.noteSize,
+      notePosX: state.notePosX,
+      notePosY: state.notePosY,
+      noteVisualStyle: state.noteVisualStyle,
+      noteFillColor: state.noteFillColor,
+      noteStrokeColor: state.noteStrokeColor,
+      noteStrokeWidth: state.noteStrokeWidth,
+      noteBgEnabled: state.noteBgEnabled,
+      noteBgColor: state.noteBgColor,
+      noteDelaySec: state.noteDelaySec,
+      noteExitSec: state.noteExitSec,
+      noteIntroEffect: state.noteIntroEffect,
+      noteExitEffect: state.noteExitEffect,
+      noteCometEnabled: state.noteCometEnabled,
+      noteGlowEnabled: state.noteGlowEnabled,
+      noteGlowIntervalSec: state.noteGlowIntervalSec,
       loopPreview: state.loopPreview,
       channelName: state.channelName,
       channelSubtitle: state.channelSubtitle,
@@ -2863,7 +3523,9 @@
     state.songTitle = typeof s.songTitle === 'string' ? s.songTitle : 'Mi Canción del Alma';
     state.titleFont = typeof s.titleFont === 'string' && s.titleFont.trim() ? s.titleFont.trim() : 'Montserrat';
     state.titleSize = Math.max(40, Math.min(400, Number(s.titleSize) || 100));
-    state.titleVisualStyle = s.titleVisualStyle === 'gold3d' ? 'gold3d' : 'classic';
+    state.titleVisualStyle = VALID_TEXT_STYLES.includes(s.titleVisualStyle)
+      ? s.titleVisualStyle
+      : 'classic';
     state.titleFillColor = normalizeHexColor(
       s.titleFillColor,
       state.titleVisualStyle === 'gold3d' ? '#111114' : '#ffffff'
@@ -2881,17 +3543,67 @@
       typeof s.titleExitSec === 'number' && Number.isFinite(s.titleExitSec)
         ? Math.max(0, Math.min(86400, s.titleExitSec))
         : 0;
-    state.titleIntroEffect = ['none', 'fade', 'zoom', 'typewriter', 'magicStars'].includes(
-      s.titleIntroEffect
-    )
+    state.titleIntroEffect = VALID_TEXT_EFFECTS.includes(s.titleIntroEffect)
       ? s.titleIntroEffect
       : 'none';
+    state.titleExitEffect = VALID_TEXT_EFFECTS.includes(s.titleExitEffect)
+      ? s.titleExitEffect
+      : 'fade';
     state.titleCometEnabled = Boolean(s.titleCometEnabled);
     state.titleGlowEnabled = Boolean(s.titleGlowEnabled);
     state.titleGlowIntervalSec =
       typeof s.titleGlowIntervalSec === 'number' && Number.isFinite(s.titleGlowIntervalSec)
         ? Math.max(2, Math.min(30, s.titleGlowIntervalSec))
         : 6;
+
+    // Restaurar Notas / Texto Flotante
+    state.noteText = typeof s.noteText === 'string' ? s.noteText.slice(0, 300) : '';
+    state.noteFont =
+      typeof s.noteFont === 'string' && s.noteFont.trim() ? s.noteFont.trim() : 'Montserrat';
+    state.noteSize = Math.max(30, Math.min(400, Number(s.noteSize) || 100));
+    state.notePosX =
+      typeof s.notePosX === 'number' && Number.isFinite(s.notePosX)
+        ? Math.max(-100, Math.min(100, s.notePosX))
+        : 0;
+    state.notePosY =
+      typeof s.notePosY === 'number' && Number.isFinite(s.notePosY)
+        ? Math.max(-100, Math.min(100, s.notePosY))
+        : 0;
+    state.noteVisualStyle = VALID_TEXT_STYLES.includes(s.noteVisualStyle)
+      ? s.noteVisualStyle
+      : 'classic';
+    state.noteFillColor = normalizeHexColor(
+      s.noteFillColor,
+      state.noteVisualStyle === 'gold3d' ? '#111114' : '#ffffff'
+    );
+    state.noteStrokeColor = normalizeHexColor(s.noteStrokeColor, '#000000');
+    state.noteStrokeWidth =
+      typeof s.noteStrokeWidth === 'number' && Number.isFinite(s.noteStrokeWidth)
+        ? Math.max(0, Math.min(12, s.noteStrokeWidth))
+        : 2;
+    state.noteBgEnabled = Boolean(s.noteBgEnabled);
+    state.noteBgColor = normalizeHexColor(s.noteBgColor, '#0f172a');
+    state.noteDelaySec =
+      typeof s.noteDelaySec === 'number' && Number.isFinite(s.noteDelaySec)
+        ? Math.max(0, Math.min(86400, s.noteDelaySec))
+        : 0;
+    state.noteExitSec =
+      typeof s.noteExitSec === 'number' && Number.isFinite(s.noteExitSec)
+        ? Math.max(0, Math.min(86400, s.noteExitSec))
+        : 0;
+    state.noteIntroEffect = VALID_TEXT_EFFECTS.includes(s.noteIntroEffect)
+      ? s.noteIntroEffect
+      : 'none';
+    state.noteExitEffect = VALID_TEXT_EFFECTS.includes(s.noteExitEffect)
+      ? s.noteExitEffect
+      : 'fade';
+    state.noteCometEnabled = Boolean(s.noteCometEnabled);
+    state.noteGlowEnabled = Boolean(s.noteGlowEnabled);
+    state.noteGlowIntervalSec =
+      typeof s.noteGlowIntervalSec === 'number' && Number.isFinite(s.noteGlowIntervalSec)
+        ? Math.max(2, Math.min(30, s.noteGlowIntervalSec))
+        : 6;
+
     state.loopPreview = Boolean(s.loopPreview);
 
     state.channelName = typeof s.channelName === 'string' ? s.channelName : 'dB del Alma';
@@ -2945,6 +3657,8 @@
     els.titleSizeSlider.value = String(state.titleSize);
     els.titleSizeVal.textContent = `${state.titleSize}%`;
     syncTitleStyleControlsUI();
+    if (noteFontPickerApi) noteFontPickerApi.setValue(state.noteFont);
+    syncNoteControlsUI();
 
     els.channelNameInput.value = state.channelName;
     els.channelSubtitleInput.value = state.channelSubtitle;
@@ -2973,6 +3687,7 @@
     syncAttributesInputsFromState();
 
     preloadFont(state.titleFont);
+    preloadFont(state.noteFont);
     preloadFont(state.channelFont);
     updateCanvasResolutionAndUI();
 
@@ -3046,6 +3761,14 @@
         !window.DBFontPicker.isFontAvailable(state.channelFont)
       ) {
         missingLocalFonts.push(state.channelFont);
+      }
+      if (
+        state.noteText.trim() &&
+        state.noteFont &&
+        !missingLocalFonts.includes(state.noteFont) &&
+        !window.DBFontPicker.isFontAvailable(state.noteFont)
+      ) {
+        missingLocalFonts.push(state.noteFont);
       }
     }
 
@@ -3665,7 +4388,7 @@
 
   function setControlsDisabled(disabled) {
     const inputs = document.querySelectorAll(
-      '.controls-panel input, .controls-panel select, .controls-panel button'
+      '.controls-panel input, .controls-panel select, .controls-panel textarea, .controls-panel button'
     );
     inputs.forEach((el) => {
       if (
@@ -3688,6 +4411,10 @@
     els.btnSkipBack.disabled = disabled || !state.audioBuffer;
     els.btnSkipForward.disabled = disabled || !state.audioBuffer;
     syncEffectDurationAvailability();
+    if (!disabled) {
+      syncTitleStyleControlsUI();
+      syncNoteControlsUI();
+    }
   }
 
   function triggerBlobDownload(blob, filename) {
@@ -4206,6 +4933,17 @@
       onStatus: (msg, type) => showAlert(msg, type),
     });
 
+    if (els.noteFontPicker) {
+      noteFontPickerApi = window.DBFontPicker.createWordFontPicker({
+        container: els.noteFontPicker,
+        initialFont: state.noteFont,
+        onSelect: (family) => {
+          state.noteFont = family;
+        },
+        onStatus: (msg, type) => showAlert(msg, type),
+      });
+    }
+
     channelFontPickerApi = window.DBFontPicker.createWordFontPicker({
       container: els.channelFontPicker,
       initialFont: state.channelFont,
@@ -4225,16 +4963,17 @@
     });
 
     els.titleSizeSlider.addEventListener('input', () => {
-      state.titleSize = Math.max(60, Math.min(400, Number(els.titleSizeSlider.value) || 100));
+      state.titleSize = Math.max(40, Math.min(400, Number(els.titleSizeSlider.value) || 100));
       els.titleSizeVal.textContent = `${state.titleSize}%`;
     });
 
     if (els.titleVisualStyleSelect) {
       els.titleVisualStyleSelect.addEventListener('change', () => {
-        const nextStyle = els.titleVisualStyleSelect.value === 'gold3d' ? 'gold3d' : 'classic';
+        const nextStyle = VALID_TEXT_STYLES.includes(els.titleVisualStyleSelect.value)
+          ? els.titleVisualStyleSelect.value
+          : 'classic';
         const prevStyle = state.titleVisualStyle;
         state.titleVisualStyle = nextStyle;
-        // Ajuste automático amigable del color frontal al alternar entre Clásico y 3D Dorado
         if (nextStyle === 'gold3d' && prevStyle !== 'gold3d' && state.titleFillColor.toLowerCase() === '#ffffff') {
           state.titleFillColor = '#111114';
         } else if (nextStyle === 'classic' && prevStyle === 'gold3d' && state.titleFillColor.toLowerCase() === '#111114') {
@@ -4281,17 +5020,27 @@
         const val = Math.max(0, parseFloat(els.titleExitSlider.value) || 0);
         state.titleExitSec = val;
         if (els.titleExitVal) {
-          els.titleExitVal.textContent = val <= 0 ? 'Al final' : `${val.toFixed(1)}s`;
+          els.titleExitVal.textContent = val <= 0 ? 'Nunca ocultar' : `${val.toFixed(1)}s`;
         }
       });
     }
 
     if (els.titleIntroEffectSelect) {
       els.titleIntroEffectSelect.addEventListener('change', () => {
-        state.titleIntroEffect = els.titleIntroEffectSelect.value;
+        state.titleIntroEffect = VALID_TEXT_EFFECTS.includes(els.titleIntroEffectSelect.value)
+          ? els.titleIntroEffectSelect.value
+          : 'none';
         if (state.titleIntroEffect !== 'none' && !state.isExporting) {
           state.manualTitleTestStartSec = performance.now() / 1000;
         }
+      });
+    }
+
+    if (els.titleExitEffectSelect) {
+      els.titleExitEffectSelect.addEventListener('change', () => {
+        state.titleExitEffect = VALID_TEXT_EFFECTS.includes(els.titleExitEffectSelect.value)
+          ? els.titleExitEffectSelect.value
+          : 'fade';
       });
     }
 
@@ -4327,6 +5076,165 @@
       els.titleGlowIntervalInput.addEventListener('change', () => {
         onGlowInterval();
         els.titleGlowIntervalInput.value = String(state.titleGlowIntervalSec);
+      });
+    }
+
+    // =====================================================================
+    // NOTAS / TEXTO FLOTANTE (URLs, Créditos o Mensajes en X/Y libre)
+    // =====================================================================
+    if (els.noteTextInput) {
+      els.noteTextInput.addEventListener('input', () => {
+        state.noteText = els.noteTextInput.value;
+      });
+    }
+
+    if (els.noteSizeSlider) {
+      els.noteSizeSlider.addEventListener('input', () => {
+        state.noteSize = Math.max(30, Math.min(400, Number(els.noteSizeSlider.value) || 100));
+        if (els.noteSizeVal) els.noteSizeVal.textContent = `${state.noteSize}%`;
+      });
+    }
+
+    if (els.notePosXSlider) {
+      els.notePosXSlider.addEventListener('input', () => {
+        state.notePosX = Math.max(-100, Math.min(100, Number(els.notePosXSlider.value) || 0));
+        if (els.notePosXVal) els.notePosXVal.textContent = `${state.notePosX}%`;
+      });
+    }
+
+    if (els.notePosYSlider) {
+      els.notePosYSlider.addEventListener('input', () => {
+        state.notePosY = Math.max(-100, Math.min(100, Number(els.notePosYSlider.value) || 0));
+        if (els.notePosYVal) els.notePosYVal.textContent = `${state.notePosY}%`;
+      });
+    }
+
+    if (els.noteVisualStyleSelect) {
+      els.noteVisualStyleSelect.addEventListener('change', () => {
+        const nextStyle = VALID_TEXT_STYLES.includes(els.noteVisualStyleSelect.value)
+          ? els.noteVisualStyleSelect.value
+          : 'classic';
+        const prevStyle = state.noteVisualStyle;
+        state.noteVisualStyle = nextStyle;
+        if (nextStyle === 'gold3d' && prevStyle !== 'gold3d' && state.noteFillColor.toLowerCase() === '#ffffff') {
+          state.noteFillColor = '#111114';
+        } else if (nextStyle === 'classic' && prevStyle === 'gold3d' && state.noteFillColor.toLowerCase() === '#111114') {
+          state.noteFillColor = '#ffffff';
+        }
+        syncNoteControlsUI();
+      });
+    }
+
+    if (els.noteFillColorInput) {
+      const onNoteFill = () => {
+        state.noteFillColor = normalizeHexColor(els.noteFillColorInput.value, '#ffffff');
+        syncNoteControlsUI();
+      };
+      els.noteFillColorInput.addEventListener('input', onNoteFill);
+      els.noteFillColorInput.addEventListener('change', onNoteFill);
+    }
+
+    if (els.noteStrokeColorInput) {
+      const onNoteStroke = () => {
+        state.noteStrokeColor = normalizeHexColor(els.noteStrokeColorInput.value, '#000000');
+        syncNoteControlsUI();
+      };
+      els.noteStrokeColorInput.addEventListener('input', onNoteStroke);
+      els.noteStrokeColorInput.addEventListener('change', onNoteStroke);
+    }
+
+    if (els.noteStrokeWidthSlider) {
+      els.noteStrokeWidthSlider.addEventListener('input', () => {
+        state.noteStrokeWidth = Math.max(0, Math.min(12, Number(els.noteStrokeWidthSlider.value) || 0));
+        if (els.noteStrokeWidthVal) els.noteStrokeWidthVal.textContent = `${state.noteStrokeWidth} px`;
+      });
+    }
+
+    if (els.noteBgEnabledToggle) {
+      els.noteBgEnabledToggle.addEventListener('change', () => {
+        state.noteBgEnabled = els.noteBgEnabledToggle.checked;
+        syncNoteControlsUI();
+      });
+    }
+
+    if (els.noteBgColorInput) {
+      const onNoteBg = () => {
+        state.noteBgColor = normalizeHexColor(els.noteBgColorInput.value, '#0f172a');
+        syncNoteControlsUI();
+      };
+      els.noteBgColorInput.addEventListener('input', onNoteBg);
+      els.noteBgColorInput.addEventListener('change', onNoteBg);
+    }
+
+    if (els.noteDelaySlider) {
+      els.noteDelaySlider.addEventListener('input', () => {
+        const val = Math.max(0, parseFloat(els.noteDelaySlider.value) || 0);
+        state.noteDelaySec = val;
+        if (els.noteDelayVal) els.noteDelayVal.textContent = `${val.toFixed(1)}s`;
+      });
+    }
+
+    if (els.noteExitSlider) {
+      els.noteExitSlider.addEventListener('input', () => {
+        const val = Math.max(0, parseFloat(els.noteExitSlider.value) || 0);
+        state.noteExitSec = val;
+        if (els.noteExitVal) {
+          els.noteExitVal.textContent = val <= 0 ? 'Nunca ocultar' : `${val.toFixed(1)}s`;
+        }
+      });
+    }
+
+    if (els.noteIntroEffectSelect) {
+      els.noteIntroEffectSelect.addEventListener('change', () => {
+        state.noteIntroEffect = VALID_TEXT_EFFECTS.includes(els.noteIntroEffectSelect.value)
+          ? els.noteIntroEffectSelect.value
+          : 'none';
+        if (state.noteIntroEffect !== 'none' && !state.isExporting && state.noteText.trim()) {
+          state.manualNoteTestStartSec = performance.now() / 1000;
+        }
+      });
+    }
+
+    if (els.noteExitEffectSelect) {
+      els.noteExitEffectSelect.addEventListener('change', () => {
+        state.noteExitEffect = VALID_TEXT_EFFECTS.includes(els.noteExitEffectSelect.value)
+          ? els.noteExitEffectSelect.value
+          : 'fade';
+      });
+    }
+
+    if (els.btnTestNoteIntro) {
+      els.btnTestNoteIntro.addEventListener('click', () => {
+        if (!state.isExporting) {
+          state.manualNoteTestStartSec = performance.now() / 1000;
+        }
+      });
+    }
+
+    if (els.noteCometToggle) {
+      els.noteCometToggle.addEventListener('change', () => {
+        state.noteCometEnabled = els.noteCometToggle.checked;
+      });
+    }
+
+    if (els.noteGlowToggle) {
+      els.noteGlowToggle.addEventListener('change', () => {
+        state.noteGlowEnabled = els.noteGlowToggle.checked;
+        syncNoteControlsUI();
+      });
+    }
+
+    if (els.noteGlowIntervalInput) {
+      const onNoteGlowInterval = () => {
+        const val = parseInt(els.noteGlowIntervalInput.value, 10);
+        if (Number.isFinite(val)) {
+          state.noteGlowIntervalSec = Math.max(2, Math.min(30, val));
+        }
+      };
+      els.noteGlowIntervalInput.addEventListener('input', onNoteGlowInterval);
+      els.noteGlowIntervalInput.addEventListener('change', () => {
+        onNoteGlowInterval();
+        els.noteGlowIntervalInput.value = String(state.noteGlowIntervalSec);
       });
     }
 
@@ -4456,6 +5364,7 @@
         state.titleDelaySec = 0;
         state.titleExitSec = 0;
         state.titleIntroEffect = 'none';
+        state.titleExitEffect = 'fade';
         state.titleCometEnabled = false;
         state.titleGlowEnabled = false;
         state.titleGlowIntervalSec = 6;
@@ -4482,6 +5391,32 @@
           els.badgePosYSlider.value = '0';
           els.badgePosYVal.textContent = '0%';
         }
+      });
+    }
+
+    if (els.btnResetNote) {
+      els.btnResetNote.addEventListener('click', () => {
+        state.noteText = '';
+        state.noteFont = 'Montserrat';
+        state.noteSize = 100;
+        state.notePosX = 0;
+        state.notePosY = 0;
+        state.noteVisualStyle = 'classic';
+        state.noteFillColor = '#ffffff';
+        state.noteStrokeColor = '#000000';
+        state.noteStrokeWidth = 2;
+        state.noteBgEnabled = false;
+        state.noteBgColor = '#0f172a';
+        state.noteDelaySec = 0;
+        state.noteExitSec = 0;
+        state.noteIntroEffect = 'none';
+        state.noteExitEffect = 'fade';
+        state.noteCometEnabled = false;
+        state.noteGlowEnabled = false;
+        state.noteGlowIntervalSec = 6;
+        state.manualNoteTestStartSec = null;
+        if (noteFontPickerApi) noteFontPickerApi.setValue('Montserrat');
+        syncNoteControlsUI();
       });
     }
 
@@ -4809,6 +5744,7 @@
   syncAccentPickerUI();
   syncDualColorControlsUI();
   syncTitleStyleControlsUI();
+  syncNoteControlsUI();
   syncAttributesInputsFromState();
   bindEvents();
   syncEffectDurationAvailability();

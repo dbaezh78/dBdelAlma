@@ -539,6 +539,33 @@ input[type='range'] {
   gap: 8px;
 }
 
+.note-textarea {
+  width: 100%;
+  min-height: 58px;
+  max-height: 140px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-input);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.4;
+  resize: vertical;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.note-textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft, rgba(245, 184, 65, 0.22));
+}
+
+.note-textarea::placeholder {
+  color: var(--text-muted);
+  opacity: 0.75;
+}
+
 .toggle-row {
   display: inline-flex;
   align-items: center;
