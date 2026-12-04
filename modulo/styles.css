@@ -979,6 +979,13 @@ input[type='range'] {
   flex-wrap: wrap;
 }
 
+.export-meta-toggles {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
 .filename-preview {
   font-size: 11.5px;
   color: var(--text-muted);

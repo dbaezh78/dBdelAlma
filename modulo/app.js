@@ -50,6 +50,17 @@
     return fallback;
   }
 
+  function mixHexColors(hexA, hexB, ratio) {
+    const a = normalizeHexColor(hexA, '#000000');
+    const b = normalizeHexColor(hexB, '#ffffff');
+    const t = Math.max(0, Math.min(1, Number(ratio) || 0));
+    const r = Math.round(parseInt(a.slice(1, 3), 16) * (1 - t) + parseInt(b.slice(1, 3), 16) * t);
+    const g = Math.round(parseInt(a.slice(3, 5), 16) * (1 - t) + parseInt(b.slice(3, 5), 16) * t);
+    const bl = Math.round(parseInt(a.slice(5, 7), 16) * (1 - t) + parseInt(b.slice(5, 7), 16) * t);
+    const toH = (c) => Math.max(0, Math.min(255, c)).toString(16).padStart(2, '0');
+    return `#${toH(r)}${toH(g)}${toH(bl)}`;
+  }
+
   function buildCustomAccent(hex) {
     const safeHex = normalizeHexColor(hex, '#f43f5e');
     const r = parseInt(safeHex.slice(1, 3), 16);
@@ -167,11 +178,13 @@
 
     songTitle: 'Mi Canción del Alma',
     titleFont: 'Montserrat',
-    titleSize: 100, // 60..160 (%)
+    titleSize: 100, // 60..400 (%)
+    titleVisualStyle: 'classic', // 'classic' | 'gold3d'
     titleFillColor: '#ffffff',
     titleStrokeColor: '#000000',
     titleStrokeWidth: 4, // 0..24 px
     titleDelaySec: 0, // 0..30 seg
+    titleExitSec: 0, // 0 = hasta el final; >0 = segundo exacto de desaparición
     titleIntroEffect: 'none', // 'none' | 'fade' | 'zoom' | 'typewriter' | 'magicStars'
     titleCometEnabled: false,
     titleGlowEnabled: false,
@@ -206,6 +219,7 @@
 
     // Reproducción y scrubber
     isPreviewing: false,
+    loopPreview: false,
     previewOffsetSec: 0, // Posición dentro del fragmento [0, trimEnd - trimStart]
     isScrubbing: false,
 
@@ -326,6 +340,7 @@
     titleFontPicker: document.getElementById('titleFontPicker'),
     titleSizeSlider: document.getElementById('titleSizeSlider'),
     titleSizeVal: document.getElementById('titleSizeVal'),
+    titleVisualStyleSelect: document.getElementById('titleVisualStyleSelect'),
     titleFillColorInput: document.getElementById('titleFillColorInput'),
     titleFillColorHex: document.getElementById('titleFillColorHex'),
     titleStrokeColorInput: document.getElementById('titleStrokeColorInput'),
@@ -334,6 +349,8 @@
     titleStrokeWidthVal: document.getElementById('titleStrokeWidthVal'),
     titleDelaySlider: document.getElementById('titleDelaySlider'),
     titleDelayVal: document.getElementById('titleDelayVal'),
+    titleExitSlider: document.getElementById('titleExitSlider'),
+    titleExitVal: document.getElementById('titleExitVal'),
     titleIntroEffectSelect: document.getElementById('titleIntroEffectSelect'),
     btnTestTitleIntro: document.getElementById('btnTestTitleIntro'),
     titleCometToggle: document.getElementById('titleCometToggle'),
@@ -390,6 +407,7 @@
     btnExport: document.getElementById('btnExport'),
     btnCancelExport: document.getElementById('btnCancelExport'),
     monitorAudioExport: document.getElementById('monitorAudioExport'),
+    previewLoopToggle: document.getElementById('previewLoopToggle'),
     outputFilenameLabel: document.getElementById('outputFilenameLabel'),
 
     progressPanel: document.getElementById('progressPanel'),
@@ -444,11 +462,25 @@
     }
   }
 
+  function syncTitleExitSliderBounds() {
+    if (!els.titleExitSlider) return;
+    const clipDur = getSelectedDuration();
+    const curVal = Math.max(0, Number(state.titleExitSec) || 0);
+    const dynamicMax = Math.max(60, Math.ceil(clipDur || 0), Math.ceil(curVal));
+    els.titleExitSlider.max = String(dynamicMax);
+    els.titleExitSlider.value = String(curVal);
+    if (els.titleExitVal) {
+      els.titleExitVal.textContent = curVal <= 0 ? 'Al final' : `${curVal.toFixed(1)}s`;
+    }
+  }
+
   function syncTitleStyleControlsUI() {
     const fillHex = normalizeHexColor(state.titleFillColor, '#ffffff');
     const strokeHex = normalizeHexColor(state.titleStrokeColor, '#000000');
     state.titleFillColor = fillHex;
     state.titleStrokeColor = strokeHex;
+    state.titleVisualStyle = state.titleVisualStyle === 'gold3d' ? 'gold3d' : 'classic';
+    if (els.titleVisualStyleSelect) els.titleVisualStyleSelect.value = state.titleVisualStyle;
     if (els.titleFillColorInput) els.titleFillColorInput.value = fillHex;
     if (els.titleFillColorHex) els.titleFillColorHex.textContent = fillHex.toUpperCase();
     if (els.titleStrokeColorInput) els.titleStrokeColorInput.value = strokeHex;
@@ -457,6 +489,7 @@
     if (els.titleStrokeWidthVal) els.titleStrokeWidthVal.textContent = `${state.titleStrokeWidth} px`;
     if (els.titleDelaySlider) els.titleDelaySlider.value = String(state.titleDelaySec);
     if (els.titleDelayVal) els.titleDelayVal.textContent = `${Number(state.titleDelaySec).toFixed(1)}s`;
+    syncTitleExitSliderBounds();
     if (els.titleIntroEffectSelect) els.titleIntroEffectSelect.value = state.titleIntroEffect;
     if (els.titleCometToggle) els.titleCometToggle.checked = Boolean(state.titleCometEnabled);
     if (els.titleGlowToggle) els.titleGlowToggle.checked = Boolean(state.titleGlowEnabled);
@@ -466,6 +499,9 @@
     }
     if (els.titleGlowIntervalRow) {
       els.titleGlowIntervalRow.style.opacity = state.titleGlowEnabled ? '1' : '0.45';
+    }
+    if (els.previewLoopToggle) {
+      els.previewLoopToggle.checked = Boolean(state.loopPreview);
     }
   }
 
@@ -677,6 +713,7 @@
     els.trimDurationBadge.textContent = `Fragmento: ${formatTime(selectedDur)} (${selectedDur.toFixed(1)}s)`;
     els.totalDurationLabel.textContent = `Total: ${formatTime(total)}`;
     updateScrubberUI(state.previewOffsetSec, selectedDur);
+    syncTitleExitSliderBounds();
     drawWaveformPreview();
   }
 
@@ -1325,9 +1362,12 @@
     } = cfg;
 
     const delaySec = Math.max(0, Math.min(30, Number(state.titleDelaySec) || 0));
+    const exitSec = Math.max(0, Number(state.titleExitSec) || 0);
     const effect = state.titleIntroEffect || 'none';
+    const isGold3d = state.titleVisualStyle === 'gold3d';
 
-    // Determinar tiempo local de entrada del título (soporta prueba manual en reposo + retraso exacto en reproducción/MP4)
+    // Determinar tiempo local de entrada y salida del título
+    // (soporta prueba manual en reposo + retraso y salida exactos en reproducción/MP4)
     let enterAgeSec = 999;
     let isTestingIntro = false;
     if (!isExporting && state.manualTitleTestStartSec !== null) {
@@ -1340,34 +1380,54 @@
       }
     }
 
+    let exitOutRaw = 0; // 0 = visible, 0..1 = animando salida inversa
     if (!isTestingIntro && (isActiveAudio || isExporting)) {
       if (elapsedSec < delaySec) {
         return; // Aún no llega el segundo de aparición configurado
       }
+      if (exitSec > 0 && elapsedSec >= exitSec) {
+        return; // El título ya desapareció en el segundo de salida configurado
+      }
       enterAgeSec = Math.max(0, elapsedSec - delaySec);
+      if (exitSec > 0) {
+        const visibleSpan = Math.max(0.25, exitSec - delaySec);
+        const exitDur = Math.min(0.95, Math.max(0.25, visibleSpan * 0.45));
+        const exitStart = exitSec - exitDur;
+        if (elapsedSec > exitStart) {
+          exitOutRaw = Math.max(0, Math.min(1, (elapsedSec - exitStart) / exitDur));
+        }
+      }
     }
 
     const titleText = (state.songTitle || '').trim() || 'Sin título';
     const titleFontStack = window.DBFontPicker.buildFontStack(state.titleFont);
     const isScriptTitle = SCRIPT_FONTS.has(state.titleFont);
-    const titleScale = (state.titleSize || 100) / 100;
+    const titleScale = Math.max(0.4, Math.min(4.0, (state.titleSize || 100) / 100));
     const baseTitlePx = isVertical ? W * 0.058 : H * 0.056;
     const titleFontSize = Math.round(baseTitlePx * titleScale * (isScriptTitle ? 1.22 : 1));
     const titleWeight = isScriptTitle ? 700 : 800;
-
-    const desiredTitleBottomY = vizBaselineY - vizMaxH - (isVertical ? H * 0.032 : H * 0.025);
-    const minTitleBottomY = isVertical ? H * 0.28 : H * 0.24;
-    const safeTitleBottomY = Math.max(minTitleBottomY, desiredTitleBottomY);
 
     context.save();
     context.font = `${titleWeight} ${titleFontSize}px ${titleFontStack}`;
     context.textAlign = isVertical ? 'center' : 'left';
     context.textBaseline = 'bottom';
 
-    const maxTitleW = isVertical ? vizWidth : vizWidth * 0.62;
-    const lines = wrapCanvasText(context, titleText, maxTitleW, 2);
-    const lineStep = titleFontSize * (isVertical ? 1.18 : 1.16);
+    const maxTitleW = isVertical
+      ? Math.max(vizWidth, W * 0.9)
+      : titleScale > 1.8
+        ? vizWidth * 0.85
+        : vizWidth * 0.62;
+    const maxTitleLines = titleScale > 1.8 ? 3 : 2;
+    const lines = wrapCanvasText(context, titleText, maxTitleW, maxTitleLines);
+    const lineStep = titleFontSize * (isVertical ? 1.14 : 1.14);
     const anchorX = isVertical ? W / 2 : vizX;
+
+    const desiredTitleBottomY = vizBaselineY - vizMaxH - (isVertical ? H * 0.032 : H * 0.025);
+    const titleBlockH = (lines.length - 1) * lineStep + titleFontSize;
+    const baseMinBottomY = isVertical ? H * 0.28 : H * 0.24;
+    const dynamicTopSafeY = Math.min(H * 0.62, titleBlockH + H * 0.08);
+    const minTitleBottomY = Math.max(baseMinBottomY, dynamicTopSafeY);
+    const safeTitleBottomY = Math.max(minTitleBottomY, desiredTitleBottomY);
 
     // Medir caja delimitadora exacta del título para centrar Zoom, Estrellas Mágicas, Cometa y Brillo
     const lineWidths = lines.map((ln) => context.measureText(ln).width);
@@ -1385,6 +1445,7 @@
     let offsetY = 0;
     let magicStarPhase = -1;
     let charRevealLimit = Infinity;
+    const totalChars = lines.reduce((sum, l) => sum + l.length, 0);
 
     if (effect === 'fade' && enterAgeSec < 1.45) {
       const p = easeOutCubic(enterAgeSec / 1.45);
@@ -1395,7 +1456,6 @@
       scaleMul = 0.52 + 0.48 * easeOutBack(p);
       alphaMul = easeOutCubic(Math.min(1, p * 1.45));
     } else if (effect === 'typewriter') {
-      const totalChars = lines.reduce((sum, l) => sum + l.length, 0);
       const revealDur = Math.max(0.75, Math.min(2.2, totalChars * 0.068));
       if (enterAgeSec < revealDur) {
         charRevealLimit = Math.max(1, Math.floor((enterAgeSec / revealDur) * totalChars) + 1);
@@ -1405,6 +1465,28 @@
       alphaMul = textP;
       scaleMul = 0.88 + 0.12 * textP;
       magicStarPhase = enterAgeSec / 2.35; // 0..1
+    }
+
+    // Aplicar animación inversa de salida si se configuró "Salida del título (segundos)"
+    if (exitOutRaw > 0) {
+      const outEased = exitOutRaw * exitOutRaw * exitOutRaw;
+      if (effect === 'zoom') {
+        scaleMul *= 1 - 0.34 * outEased;
+        alphaMul *= 1 - outEased;
+      } else if (effect === 'typewriter') {
+        const remainingOut = Math.max(0, Math.ceil((1 - exitOutRaw) * totalChars));
+        charRevealLimit = Math.min(charRevealLimit, remainingOut);
+        if (exitOutRaw > 0.72) {
+          alphaMul *= Math.max(0, 1 - (exitOutRaw - 0.72) / 0.28);
+        }
+      } else if (effect === 'magicStars') {
+        alphaMul *= 1 - outEased;
+        scaleMul *= 1 + 0.08 * outEased;
+        magicStarPhase = Math.max(magicStarPhase, exitOutRaw);
+      } else {
+        alphaMul *= 1 - outEased;
+        offsetY -= outEased * (titleFontSize * 0.2);
+      }
     }
 
     // Calcular pulso de iluminación periódica configurable (2s..30s)
@@ -1419,12 +1501,13 @@
       }
     }
 
-    const fillHex = normalizeHexColor(state.titleFillColor, '#ffffff');
+    const fillHex = normalizeHexColor(state.titleFillColor, isGold3d ? '#111114' : '#ffffff');
     const strokeHex = normalizeHexColor(state.titleStrokeColor, '#000000');
     const strokeSetting = Math.max(0, Math.min(30, Number(state.titleStrokeWidth) || 0));
-    const scaledStrokeW = strokeSetting > 0 ? Math.max(1.5, strokeSetting * (titleFontSize / 58) * 1.65) : 0;
+    const scaledStrokeW =
+      strokeSetting > 0 ? Math.max(1.5, strokeSetting * (titleFontSize / 58) * 1.65) : 0;
 
-    // Función auxiliar que dibuja contorno limpio (strokeText) antes del relleno (fillText)
+    // Función auxiliar que dibuja Clásico (strokeText + fillText) o 3D Dorado Extruido Brillante
     const drawStyledTitleText = (text, tx, ty) => {
       if (!text) return;
       context.save();
@@ -1432,36 +1515,183 @@
       context.lineCap = 'round';
       context.miterLimit = 2;
 
-      // Sombra de contraste + pulso de iluminación periódica
-      if (glowPulse > 0.01) {
-        context.shadowColor = accent.glow;
-        context.shadowBlur = 18 + glowPulse * 46;
-        context.shadowOffsetY = 0;
-      } else {
-        context.shadowColor = 'rgba(0, 0, 0, 0.85)';
-        context.shadowBlur = 22;
-        context.shadowOffsetY = 4;
-      }
+      if (isGold3d) {
+        // =================================================================
+        // ESTILO 3D DORADO EXTRUIDO BRILLANTE (Solo letras, sin ícono detrás)
+        // =================================================================
+        const depthPx = Math.max(8, Math.round(titleFontSize * 0.145));
+        const steps = Math.max(10, Math.min(34, Math.round(depthPx * 1.15)));
+        const stepDx = (depthPx * 0.82) / steps;
+        const stepDy = (depthPx * 1.0) / steps;
+        const sideStrokeW = Math.max(2, titleFontSize * 0.036);
 
-      if (scaledStrokeW > 0) {
-        context.strokeStyle = strokeHex;
-        context.lineWidth = scaledStrokeW;
-        context.strokeText(text, tx, ty);
-      }
+        // 1) Sombra profunda proyectada detrás de la extrusión 3D
+        context.save();
+        context.shadowColor = glowPulse > 0.01 ? 'rgba(251, 191, 36, 0.92)' : 'rgba(0, 0, 0, 0.92)';
+        context.shadowBlur = glowPulse > 0.01 ? 26 + glowPulse * 48 : Math.max(18, titleFontSize * 0.28);
+        context.shadowOffsetX = depthPx * 0.35;
+        context.shadowOffsetY = depthPx * 0.45;
+        context.fillStyle = '#261002';
+        context.fillText(text, tx + steps * stepDx, ty + steps * stepDy);
+        context.restore();
 
-      context.fillStyle = fillHex;
-      context.fillText(text, tx, ty);
+        // 2) Capas de extrusión 3D metálica en degradado oro/ámbar/bronce (de atrás hacia adelante)
+        //    con barrido especular dorado animado recorriendo el relieve
+        const sheenWave = ((animTime * 0.42) % 1.8) - 0.4; // -0.4 .. 1.4
+        const sheenCenterX = boxLeft + sheenWave * Math.max(120, maxLineW);
+        const sheenBand = Math.max(55, maxLineW * 0.26);
 
-      // Capa de resplandor aditivo suave durante el pulso de iluminación periódica
-      if (glowPulse > 0.04) {
+        const buildExtrudeGrad = (layerFrac, ox, oy) => {
+          const g = context.createLinearGradient(
+            ox,
+            oy - titleFontSize * 1.02,
+            ox + titleFontSize * 0.45,
+            oy + titleFontSize * 0.12
+          );
+          if (layerFrac > 0.68) {
+            // Fondo profundo bronce oscuro / sombra metálica
+            g.addColorStop(0, '#451a03');
+            g.addColorStop(0.45, '#78350f');
+            g.addColorStop(0.78, '#451a03');
+            g.addColorStop(1, '#270e02');
+          } else if (layerFrac > 0.28) {
+            // Cuerpo medio oro fundido y ámbar brillante
+            g.addColorStop(0, '#92400e');
+            g.addColorStop(0.32, '#f59e0b');
+            g.addColorStop(0.55, '#fde68a');
+            g.addColorStop(0.78, '#b45309');
+            g.addColorStop(1, '#581c04');
+          } else {
+            // Bisel cercano al frente en oro luminoso especular
+            g.addColorStop(0, '#d97706');
+            g.addColorStop(0.3, '#fbbf24');
+            g.addColorStop(0.52, '#fef9c3');
+            g.addColorStop(0.75, '#f59e0b');
+            g.addColorStop(1, '#92400e');
+          }
+          return g;
+        };
+
+        for (let i = steps; i >= 1; i--) {
+          const frac = i / steps;
+          const ox = tx + i * stepDx;
+          const oy = ty + i * stepDy;
+          const layerGrad = buildExtrudeGrad(frac, ox, oy);
+          context.strokeStyle = layerGrad;
+          context.lineWidth = sideStrokeW;
+          context.strokeText(text, ox, oy);
+          context.fillStyle = layerGrad;
+          context.fillText(text, ox, oy);
+        }
+
+        // Brillo metálico animado recorriendo el relieve dorado 3D
+        const reliefSheenGrad = context.createLinearGradient(
+          sheenCenterX - sheenBand,
+          ty - titleFontSize,
+          sheenCenterX + sheenBand,
+          ty + depthPx
+        );
+        reliefSheenGrad.addColorStop(0, 'rgba(255, 250, 210, 0)');
+        reliefSheenGrad.addColorStop(0.42, 'rgba(254, 240, 138, 0.34)');
+        reliefSheenGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.72)');
+        reliefSheenGrad.addColorStop(0.58, 'rgba(251, 191, 36, 0.3)');
+        reliefSheenGrad.addColorStop(1, 'rgba(255, 250, 210, 0)');
+
         context.save();
         context.globalCompositeOperation = 'lighter';
-        context.globalAlpha *= glowPulse * 0.45;
-        context.shadowColor = '#ffffff';
-        context.shadowBlur = 26 * glowPulse;
-        context.fillStyle = accent.bright;
+        context.fillStyle = reliefSheenGrad;
+        context.fillText(text, tx + stepDx * 2.2, ty + stepDy * 2.2);
+        context.restore();
+
+        // 3) Bisel / contorno fino plateado-blanco metálico rodeando el frente de las letras
+        const rimW =
+          strokeSetting > 0
+            ? Math.max(2, Math.min(titleFontSize * 0.14, strokeSetting * (titleFontSize / 64) * 0.85))
+            : Math.max(1.8, titleFontSize * 0.028);
+        const silverRimGrad = context.createLinearGradient(tx, ty - titleFontSize, tx, ty + 4);
+        silverRimGrad.addColorStop(0, '#ffffff');
+        silverRimGrad.addColorStop(0.35, '#e2e8f0');
+        silverRimGrad.addColorStop(0.65, '#cbd5e1');
+        silverRimGrad.addColorStop(1, '#ffffff');
+
+        context.strokeStyle = silverRimGrad;
+        context.lineWidth = rimW;
+        context.strokeText(text, tx, ty);
+
+        // 4) Frente oscuro/negro satinado (o respetando el Color de relleno seleccionado)
+        const satinTop = mixHexColors(fillHex, '#ffffff', 0.24);
+        const satinMid = fillHex;
+        const satinBot = mixHexColors(fillHex, '#000000', 0.28);
+        const frontGrad = context.createLinearGradient(tx, ty - titleFontSize * 0.98, tx, ty + 4);
+        frontGrad.addColorStop(0, satinTop);
+        frontGrad.addColorStop(0.42, satinMid);
+        frontGrad.addColorStop(0.6, mixHexColors(fillHex, '#ffffff', 0.1));
+        frontGrad.addColorStop(1, satinBot);
+
+        context.fillStyle = frontGrad;
+        context.fillText(text, tx, ty);
+
+        // Reflejo satinado sutil cruzando el frente de las letras
+        const faceSheenGrad = context.createLinearGradient(
+          sheenCenterX - sheenBand * 0.7,
+          ty - titleFontSize,
+          sheenCenterX + sheenBand * 0.7,
+          ty
+        );
+        faceSheenGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+        faceSheenGrad.addColorStop(0.5, 'rgba(255, 252, 235, 0.26)');
+        faceSheenGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        context.save();
+        context.fillStyle = faceSheenGrad;
         context.fillText(text, tx, ty);
         context.restore();
+
+        // Resplandor aditivo extra durante el pulso de iluminación periódica
+        if (glowPulse > 0.04) {
+          context.save();
+          context.globalCompositeOperation = 'lighter';
+          context.globalAlpha *= glowPulse * 0.45;
+          context.shadowColor = '#fde68a';
+          context.shadowBlur = 28 * glowPulse;
+          context.strokeStyle = '#fef08a';
+          context.lineWidth = rimW * 1.2;
+          context.strokeText(text, tx, ty);
+          context.restore();
+        }
+      } else {
+        // =================================================================
+        // ESTILO CLÁSICO (Relleno + Contorno plano)
+        // =================================================================
+        if (glowPulse > 0.01) {
+          context.shadowColor = accent.glow;
+          context.shadowBlur = 18 + glowPulse * 46;
+          context.shadowOffsetY = 0;
+        } else {
+          context.shadowColor = 'rgba(0, 0, 0, 0.85)';
+          context.shadowBlur = 22;
+          context.shadowOffsetY = 4;
+        }
+
+        if (scaledStrokeW > 0) {
+          context.strokeStyle = strokeHex;
+          context.lineWidth = scaledStrokeW;
+          context.strokeText(text, tx, ty);
+        }
+
+        context.fillStyle = fillHex;
+        context.fillText(text, tx, ty);
+
+        // Capa de resplandor aditivo suave durante el pulso de iluminación periódica
+        if (glowPulse > 0.04) {
+          context.save();
+          context.globalCompositeOperation = 'lighter';
+          context.globalAlpha *= glowPulse * 0.45;
+          context.shadowColor = '#ffffff';
+          context.shadowBlur = 26 * glowPulse;
+          context.fillStyle = accent.bright;
+          context.fillText(text, tx, ty);
+          context.restore();
+        }
       }
       context.restore();
     };
@@ -1540,6 +1770,39 @@
         }
       }
     });
+
+    // DESTELLOS METÁLICOS ANIMADOS PARA EL ESTILO 3D DORADO EXTRUIDO BRILLANTE
+    if (isGold3d && alphaMul > 0.35) {
+      const glintCount = 7;
+      context.save();
+      context.globalCompositeOperation = 'lighter';
+      for (let g = 0; g < glintCount; g++) {
+        const seed = (g + 1) * 2.39996;
+        const speed = 1.6 + (g % 3) * 0.55;
+        const rawWave = Math.sin(animTime * speed + seed * 3.1);
+        if (rawWave <= 0.25) continue;
+        const intensity = Math.pow((rawWave - 0.25) / 0.75, 2.2);
+        const gx = boxLeft + ((g + 0.45) / glintCount) * maxLineW;
+        const lineIdx = g % lines.length;
+        const lineY = safeTitleBottomY - (lines.length - 1 - lineIdx) * lineStep;
+        const gy = lineY - titleFontSize * (0.28 + ((g * 37) % 52) / 100);
+        const outerR = Math.max(7, titleFontSize * (0.11 + (g % 3) * 0.04)) * (0.65 + intensity * 0.65);
+
+        context.shadowColor = 'rgba(254, 240, 138, 0.95)';
+        context.shadowBlur = 16;
+        drawFourPointStar(
+          context,
+          gx,
+          gy,
+          outerR,
+          outerR * 0.22,
+          animTime * 0.45 + seed,
+          g % 2 === 0 ? '#ffffff' : '#fef08a',
+          intensity * 0.92
+        );
+      }
+      context.restore();
+    }
 
     // EFECTO DE ENTRADA: Estrellas mágicas destellando alrededor de las letras
     if (magicStarPhase >= 0 && magicStarPhase <= 1) {
@@ -1960,7 +2223,11 @@
           }
 
           if (elapsed >= activeTrimDuration) {
-            stopPlayback(true);
+            if (state.loopPreview && !state.isExporting) {
+              startPreview(0);
+            } else {
+              stopPlayback(true);
+            }
           }
         } else {
           renderFrame(state.previewOffsetSec, selectedDur, false);
@@ -2045,8 +2312,12 @@
 
     source.start(now, state.trimStart + startOffset, remaining);
     source.onended = () => {
-      if (state.isPreviewing && activeSource === source) {
-        stopPlayback(true);
+      if (state.isPreviewing && !state.isExporting && activeSource === source) {
+        if (state.loopPreview) {
+          startPreview(0);
+        } else {
+          stopPlayback(true);
+        }
       }
     };
 
@@ -2261,14 +2532,17 @@
       songTitle: state.songTitle,
       titleFont: state.titleFont,
       titleSize: state.titleSize,
+      titleVisualStyle: state.titleVisualStyle,
       titleFillColor: state.titleFillColor,
       titleStrokeColor: state.titleStrokeColor,
       titleStrokeWidth: state.titleStrokeWidth,
       titleDelaySec: state.titleDelaySec,
+      titleExitSec: state.titleExitSec,
       titleIntroEffect: state.titleIntroEffect,
       titleCometEnabled: state.titleCometEnabled,
       titleGlowEnabled: state.titleGlowEnabled,
       titleGlowIntervalSec: state.titleGlowIntervalSec,
+      loopPreview: state.loopPreview,
       channelName: state.channelName,
       channelSubtitle: state.channelSubtitle,
       channelFont: state.channelFont,
@@ -2588,8 +2862,12 @@
 
     state.songTitle = typeof s.songTitle === 'string' ? s.songTitle : 'Mi Canción del Alma';
     state.titleFont = typeof s.titleFont === 'string' && s.titleFont.trim() ? s.titleFont.trim() : 'Montserrat';
-    state.titleSize = Number(s.titleSize) || 100;
-    state.titleFillColor = normalizeHexColor(s.titleFillColor, '#ffffff');
+    state.titleSize = Math.max(40, Math.min(400, Number(s.titleSize) || 100));
+    state.titleVisualStyle = s.titleVisualStyle === 'gold3d' ? 'gold3d' : 'classic';
+    state.titleFillColor = normalizeHexColor(
+      s.titleFillColor,
+      state.titleVisualStyle === 'gold3d' ? '#111114' : '#ffffff'
+    );
     state.titleStrokeColor = normalizeHexColor(s.titleStrokeColor, '#000000');
     state.titleStrokeWidth =
       typeof s.titleStrokeWidth === 'number' && Number.isFinite(s.titleStrokeWidth)
@@ -2598,6 +2876,10 @@
     state.titleDelaySec =
       typeof s.titleDelaySec === 'number' && Number.isFinite(s.titleDelaySec)
         ? Math.max(0, Math.min(30, s.titleDelaySec))
+        : 0;
+    state.titleExitSec =
+      typeof s.titleExitSec === 'number' && Number.isFinite(s.titleExitSec)
+        ? Math.max(0, Math.min(86400, s.titleExitSec))
         : 0;
     state.titleIntroEffect = ['none', 'fade', 'zoom', 'typewriter', 'magicStars'].includes(
       s.titleIntroEffect
@@ -2610,6 +2892,7 @@
       typeof s.titleGlowIntervalSec === 'number' && Number.isFinite(s.titleGlowIntervalSec)
         ? Math.max(2, Math.min(30, s.titleGlowIntervalSec))
         : 6;
+    state.loopPreview = Boolean(s.loopPreview);
 
     state.channelName = typeof s.channelName === 'string' ? s.channelName : 'dB del Alma';
     state.channelSubtitle =
@@ -3942,9 +4225,24 @@
     });
 
     els.titleSizeSlider.addEventListener('input', () => {
-      state.titleSize = Number(els.titleSizeSlider.value);
+      state.titleSize = Math.max(60, Math.min(400, Number(els.titleSizeSlider.value) || 100));
       els.titleSizeVal.textContent = `${state.titleSize}%`;
     });
+
+    if (els.titleVisualStyleSelect) {
+      els.titleVisualStyleSelect.addEventListener('change', () => {
+        const nextStyle = els.titleVisualStyleSelect.value === 'gold3d' ? 'gold3d' : 'classic';
+        const prevStyle = state.titleVisualStyle;
+        state.titleVisualStyle = nextStyle;
+        // Ajuste automático amigable del color frontal al alternar entre Clásico y 3D Dorado
+        if (nextStyle === 'gold3d' && prevStyle !== 'gold3d' && state.titleFillColor.toLowerCase() === '#ffffff') {
+          state.titleFillColor = '#111114';
+        } else if (nextStyle === 'classic' && prevStyle === 'gold3d' && state.titleFillColor.toLowerCase() === '#111114') {
+          state.titleFillColor = '#ffffff';
+        }
+        syncTitleStyleControlsUI();
+      });
+    }
 
     if (els.titleFillColorInput) {
       const onTitleFill = () => {
@@ -3975,6 +4273,16 @@
       els.titleDelaySlider.addEventListener('input', () => {
         state.titleDelaySec = Math.max(0, Math.min(30, parseFloat(els.titleDelaySlider.value) || 0));
         els.titleDelayVal.textContent = `${state.titleDelaySec.toFixed(1)}s`;
+      });
+    }
+
+    if (els.titleExitSlider) {
+      els.titleExitSlider.addEventListener('input', () => {
+        const val = Math.max(0, parseFloat(els.titleExitSlider.value) || 0);
+        state.titleExitSec = val;
+        if (els.titleExitVal) {
+          els.titleExitVal.textContent = val <= 0 ? 'Al final' : `${val.toFixed(1)}s`;
+        }
       });
     }
 
@@ -4141,10 +4449,12 @@
       els.btnResetBranding.addEventListener('click', () => {
         state.titleFont = 'Montserrat';
         state.titleSize = 100;
+        state.titleVisualStyle = 'classic';
         state.titleFillColor = '#ffffff';
         state.titleStrokeColor = '#000000';
         state.titleStrokeWidth = 4;
         state.titleDelaySec = 0;
+        state.titleExitSec = 0;
         state.titleIntroEffect = 'none';
         state.titleCometEnabled = false;
         state.titleGlowEnabled = false;
@@ -4310,6 +4620,12 @@
     });
 
     // Botones Vista Previa y Exportación MP4
+    if (els.previewLoopToggle) {
+      els.previewLoopToggle.addEventListener('change', () => {
+        state.loopPreview = els.previewLoopToggle.checked;
+      });
+    }
+
     els.btnPreview.addEventListener('click', () => {
       if (state.isPreviewing) {
         stopPlayback(false);
