@@ -82,10 +82,9 @@ rules_version = '2';
 //   - logoUrl: string (0..2000 chars, empty string, https:// URL, or firestore:// pointer)
 //   - logoImageName: string (0..260 chars)
 //   - thumbnailBase64: string (0..120000 chars, empty string or data:image/{jpeg,png,webp};base64,...)
-//   - settings: map (<= 80 keys; resilient map with core fields type-, range-, enum-, and length-validated
-//       when present: format, quality, trim, background framing, visualizer, typography,
-//       song title styling & animations, badge positioning, intro/outro [0..20s], CTA,
-//       and MP4 attributes)
+//   - settings: map (<= 80 keys; lightweight validation of core fields when present:
+//       format in ['16:9', '9:16'], quality in ['720', '1080'], songTitle string <= 200 chars;
+//       keeps request evaluation far below Firestore's 1,000-expression hard limit)
 //   - createdAt: timestamp (near request.time on create, immutable)
 //   - updatedAt: timestamp (required)
 //
@@ -166,9 +165,15 @@ service cloud.firestore {
 
     // Validate a required string field's type and character bounds
     function isValidString(data, field, minLen, maxLen) {
-      return data[field] is string &&
-             data[field].size() >= minLen &&
-             data[field].size() <= maxLen;
+      let v = data[field];
+      return v is string &&
+             v.size() >= minLen &&
+             v.size() <= maxLen;
+    }
+
+    // Validate a string value with upper length bound only (minLen == 0)
+    function isValidMaxString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
     }
 
     // Validate an optional string field (absent, or string within bounds)
@@ -294,29 +299,22 @@ service cloud.firestore {
       return docId is string && docId.size() >= 1 && docId.size() <= 128;
     }
 
-    // Validate a numeric value (int or float) within inclusive bounds
-    function isValidNumber(val, minVal, maxVal) {
-      return (val is int || val is float) &&
-             val >= minVal &&
-             val <= maxVal;
-    }
-
     // Validate a Video Generator media URL using safe O(1) prefix checks:
-    // empty string, HTTPS URL, or internal Firestore chunk pointer (`firestore://...`).
+    // empty string, internal Firestore chunk pointer (`firestore://...`), or HTTPS URL.
     // Strictly blocks http://, javascript:, data:, blob:, etc. without regex pitfalls.
     function isValidMediaUrlOrEmpty(val, maxLen) {
       return val is string &&
              val.size() <= maxLen &&
-             (val.size() == 0 ||
-              (val.size() >= 8 && val[0:8] == 'https://') ||
-              (val.size() >= 12 && val[0:12] == 'firestore://'));
+             (val == '' ||
+              (val.size() >= 12 && val[0:12] == 'firestore://') ||
+              (val.size() >= 8 && val[0:8] == 'https://'));
     }
 
     // Validate thumbnail data URI: empty string or JPEG/PNG/WebP base64 data URI (<= 120,000 chars)
     function isValidThumbnailBase64(val) {
       return val is string &&
              val.size() <= 120000 &&
-             (val.size() == 0 ||
+             (val == '' ||
               (val.size() >= 23 && val[0:23] == 'data:image/jpeg;base64,') ||
               (val.size() >= 22 && val[0:22] == 'data:image/png;base64,') ||
               (val.size() >= 23 && val[0:23] == 'data:image/webp;base64,'));
@@ -437,56 +435,15 @@ service cloud.firestore {
       ]);
     }
 
+    // Lightweight settings map validator: bounds map key count against DoS/bloat
+    // and validates core settings fields inline to stay far below Firestore's
+    // 1,000-expression per-request hard limit.
     function isValidVideoProjectSettings(s) {
       return s is map &&
              s.keys().size() <= 80 &&
              (!('format' in s) || (s.format is string && s.format in ['16:9', '9:16'])) &&
              (!('quality' in s) || (s.quality is string && s.quality in ['720', '1080'])) &&
-             (!('showSafeZoneGuide' in s) || s.showSafeZoneGuide is bool) &&
-             (!('trimStart' in s) || isValidNumber(s.trimStart, 0, 86400)) &&
-             (!('trimEnd' in s) || isValidNumber(s.trimEnd, 0, 86400)) &&
-             (!('bgPosX' in s) || isValidNumber(s.bgPosX, -100, 100)) &&
-             (!('bgPosY' in s) || isValidNumber(s.bgPosY, -100, 100)) &&
-             (!('bgZoom' in s) || isValidNumber(s.bgZoom, 50, 300)) &&
-             (!('kenBurns' in s) || s.kenBurns is bool) &&
-             isValidOptionalString(s, 'visualizerStyle', 1, 64) &&
-             (!('waveScale' in s) || isValidNumber(s.waveScale, 20, 300)) &&
-             (!('wavePosY16x9' in s) || isValidNumber(s.wavePosY16x9, 0, 100)) &&
-             (!('wavePosY9x16' in s) || isValidNumber(s.wavePosY9x16, 0, 100)) &&
-             isValidOptionalString(s, 'accentKey', 1, 32) &&
-             isValidOptionalString(s, 'customAccentHex', 0, 16) &&
-             isValidOptionalString(s, 'dualColorTop', 0, 16) &&
-             isValidOptionalString(s, 'dualColorBottom', 0, 16) &&
-             isValidOptionalString(s, 'songTitle', 0, 200) &&
-             isValidOptionalString(s, 'titleFont', 1, 120) &&
-             (!('titleSize' in s) || isValidNumber(s.titleSize, 40, 250)) &&
-             isValidOptionalString(s, 'titleFillColor', 0, 16) &&
-             isValidOptionalString(s, 'titleStrokeColor', 0, 16) &&
-             (!('titleStrokeWidth' in s) || isValidNumber(s.titleStrokeWidth, 0, 30)) &&
-             (!('titleDelaySec' in s) || isValidNumber(s.titleDelaySec, 0, 30)) &&
-             (!('titleIntroEffect' in s) || (s.titleIntroEffect is string && s.titleIntroEffect in ['none', 'fade', 'zoom', 'typewriter', 'magicStars'])) &&
-             (!('titleCometEnabled' in s) || s.titleCometEnabled is bool) &&
-             (!('titleGlowEnabled' in s) || s.titleGlowEnabled is bool) &&
-             (!('titleGlowIntervalSec' in s) || isValidNumber(s.titleGlowIntervalSec, 2, 30)) &&
-             isValidOptionalString(s, 'channelName', 0, 120) &&
-             isValidOptionalString(s, 'channelSubtitle', 0, 120) &&
-             isValidOptionalString(s, 'channelFont', 1, 120) &&
-             (!('channelSize' in s) || isValidNumber(s.channelSize, 40, 250)) &&
-             (!('badgePosX' in s) || isValidNumber(s.badgePosX, -100, 100)) &&
-             (!('badgePosY' in s) || isValidNumber(s.badgePosY, -100, 100)) &&
-             (!('introEffect' in s) || (s.introEffect is string && s.introEffect in ['none', 'fade', 'zoom', 'slide'])) &&
-             (!('introDuration' in s) || isValidNumber(s.introDuration, 0, 20)) &&
-             (!('outroEffect' in s) || (s.outroEffect is string && s.outroEffect in ['none', 'fade', 'dissolve', 'zoomOut'])) &&
-             (!('outroDuration' in s) || isValidNumber(s.outroDuration, 0, 20)) &&
-             (!('ctaEnabled' in s) || s.ctaEnabled is bool) &&
-             isValidOptionalString(s, 'ctaStyle', 1, 64) &&
-             (!('ctaLang' in s) || (s.ctaLang is string && s.ctaLang in ['es', 'en'])) &&
-             isValidOptionalString(s, 'attrTitle', 0, 200) &&
-             (!('attrTitleCustom' in s) || s.attrTitleCustom is bool) &&
-             isValidOptionalString(s, 'attrArtist', 0, 200) &&
-             isValidOptionalString(s, 'attrWriters', 0, 200) &&
-             isValidOptionalString(s, 'attrAlbum', 0, 200) &&
-             isValidOptionalString(s, 'attrComment', 0, 500);
+             (!('songTitle' in s) || (s.songTitle is string && s.songTitle.size() <= 200));
     }
 
     function isValidVideoProject(data) {
@@ -507,19 +464,20 @@ service cloud.firestore {
         'createdAt',
         'updatedAt'
       ];
-      return hasRequiredFields(allowedFields) &&
-             hasOnlyAllowedFields(allowedFields) &&
+      let keys = data.keys();
+      return keys.hasAll(allowedFields) &&
+             keys.hasOnly(allowedFields) &&
              isValidString(data, 'projectId', 1, 128) &&
              isValidString(data, 'uid', 1, 128) &&
              isValidString(data, 'songTitle', 1, 200) &&
-             isValidString(data, 'badgeTitle', 0, 120) &&
-             isValidString(data, 'badgeSubtitle', 0, 120) &&
+             isValidMaxString(data.badgeTitle, 120) &&
+             isValidMaxString(data.badgeSubtitle, 120) &&
              isValidMediaUrlOrEmpty(data.audioUrl, 2000) &&
-             isValidString(data, 'audioFileName', 0, 260) &&
+             isValidMaxString(data.audioFileName, 260) &&
              isValidMediaUrlOrEmpty(data.backgroundUrl, 2000) &&
-             isValidString(data, 'bgImageName', 0, 260) &&
+             isValidMaxString(data.bgImageName, 260) &&
              isValidMediaUrlOrEmpty(data.logoUrl, 2000) &&
-             isValidString(data, 'logoImageName', 0, 260) &&
+             isValidMaxString(data.logoImageName, 260) &&
              isValidThumbnailBase64(data.thumbnailBase64) &&
              isValidVideoProjectSettings(data.settings) &&
              data.createdAt is timestamp &&
