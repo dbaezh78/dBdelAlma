@@ -1912,7 +1912,7 @@
       const rawMsg = err instanceof Error ? err.message : String(err);
       if (rawMsg.toLowerCase().includes('permission') || rawMsg.toLowerCase().includes('unauthorized')) {
         showAlert(
-          `Firebase rechazó el guardado (${rawMsg}). Verifica que publicaste las reglas actualizadas de firestore.rules y storage.rules en Firebase Console (db-mcloud).`,
+          `Firebase rechazó el guardado (${rawMsg}). Verifica que publicaste las reglas actualizadas de firestore.rules en Firebase Console (db-mcloud → Firestore Database → Reglas).`,
           'error'
         );
       } else {
@@ -2308,19 +2308,19 @@
       };
 
       if (proj.backgroundUrl && !bgImageBlob) {
-        setCloudSyncProgress(25, 'Descargando imagen de fondo desde Firebase Storage...');
+        setCloudSyncProgress(25, 'Descargando imagen de fondo desde Firebase...');
         bgImageBlob = await window.DBVideoCloud.downloadMediaAsBlob(proj.backgroundUrl);
         step('Imagen de fondo lista...');
       }
 
       if (proj.logoUrl && !logoImageBlob) {
-        setCloudSyncProgress(45, 'Descargando logotipo desde Firebase Storage...');
+        setCloudSyncProgress(45, 'Descargando logotipo desde Firebase...');
         logoImageBlob = await window.DBVideoCloud.downloadMediaAsBlob(proj.logoUrl);
         step('Logotipo listo...');
       }
 
       if (proj.audioUrl && !audioBlob) {
-        setCloudSyncProgress(65, 'Descargando archivo de audio desde Firebase Storage...');
+        setCloudSyncProgress(65, 'Descargando archivo de audio desde Firebase...');
         audioBlob = await window.DBVideoCloud.downloadMediaAsBlob(proj.audioUrl);
         step('Audio descargado...');
       }

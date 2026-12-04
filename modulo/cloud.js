@@ -20,26 +20,23 @@ import {
   serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js';
 import {
-  getStorage,
-  ref as storageRef,
-  uploadBytesResumable,
-  getDownloadURL,
-  getBlob,
-  deleteObject,
-} from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-storage.js';
-import {
   DEFAULT_FIREBASE_CONFIG,
   ALLOWED_EMAILS,
   isAllowedEmail,
 } from './firebaseConfig.js';
 
 const COLLECTION_NAME = 'video_projects';
+const CHUNKS_SUBCOLLECTION = 'media_chunks';
+// 450 KB binarios ≈ 600 KB en Base64 (muy por debajo del límite de 1 MiB por documento en Firestore)
+const RAW_CHUNK_BYTES = 450 * 1024;
+const MAX_CHUNKS_PER_FILE = 200; // Hasta ~90 MB por archivo multimedia
 
-// Reutiliza la misma configuración de Firebase (db-mcloud) que la aplicación principal
+// Reutiliza exactamente la misma configuración de Firebase (db-mcloud) que la aplicación principal.
+// Almacena proyectos y archivos multimedia directamente en Firestore (100% compatible con el plan
+// gratuito Spark sin requerir Firebase Storage, tarjeta ni configuración CORS).
 const app = getApps().length > 0 ? getApps()[0] : initializeApp(DEFAULT_FIREBASE_CONFIG);
 const auth = getAuth(app);
 const db = getFirestore(app);
-const storage = getStorage(app);
 
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -144,66 +141,64 @@ function getAuthState() {
   };
 }
 
-function extractSafeExtension(fileName, blobType, fallbackExt) {
-  if (fileName && typeof fileName === 'string') {
-    const m = fileName.trim().match(/\.([a-zA-Z0-9]{1,8})$/);
-    if (m && m[1]) {
-      return m[1].toLowerCase();
-    }
-  }
-  const mime = (blobType || '').toLowerCase();
-  if (mime.includes('mpeg') || mime.includes('mp3')) return 'mp3';
-  if (mime.includes('wav')) return 'wav';
-  if (mime.includes('ogg')) return 'ogg';
-  if (mime.includes('mp4') || mime.includes('m4a') || mime.includes('aac')) return 'm4a';
-  if (mime.includes('flac')) return 'flac';
-  if (mime.includes('png')) return 'png';
-  if (mime.includes('webp')) return 'webp';
-  if (mime.includes('jpeg') || mime.includes('jpg')) return 'jpg';
-  if (mime.includes('gif')) return 'gif';
-  return fallbackExt;
-}
-
-function resolveContentType(blob, kind, ext) {
-  if (blob && blob.type && blob.type.trim()) return blob.type;
+function resolveMimeType(blob, kind, fileName) {
+  if (blob && blob.type && blob.type.trim()) return blob.type.trim().slice(0, 120);
+  const lower = (fileName || '').toLowerCase();
   if (kind === 'audio') {
-    if (ext === 'wav') return 'audio/wav';
-    if (ext === 'ogg') return 'audio/ogg';
-    if (ext === 'm4a') return 'audio/mp4';
-    if (ext === 'flac') return 'audio/flac';
+    if (lower.endsWith('.wav')) return 'audio/wav';
+    if (lower.endsWith('.ogg')) return 'audio/ogg';
+    if (lower.endsWith('.m4a')) return 'audio/mp4';
+    if (lower.endsWith('.flac')) return 'audio/flac';
     return 'audio/mpeg';
   }
-  if (ext === 'png') return 'image/png';
-  if (ext === 'webp') return 'image/webp';
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.webp')) return 'image/webp';
   return 'image/jpeg';
 }
 
-function uploadSingleFile(path, blob, contentType, onBytes) {
-  return new Promise((resolve, reject) => {
-    const fileRef = storageRef(storage, path);
-    const task = uploadBytesResumable(fileRef, blob, {
-      contentType,
-      cacheControl: 'public, max-age=31536000',
-    });
+function uint8ToBase64(bytes) {
+  let binary = '';
+  const step = 0x8000;
+  for (let i = 0; i < bytes.length; i += step) {
+    const slice = bytes.subarray(i, Math.min(i + step, bytes.length));
+    binary += String.fromCharCode.apply(null, slice);
+  }
+  return btoa(binary);
+}
 
-    task.on(
-      'state_changed',
-      (snapshot) => {
-        if (typeof onBytes === 'function') {
-          onBytes(snapshot.bytesTransferred, snapshot.totalBytes || blob.size || 1);
-        }
-      },
-      (err) => reject(err),
-      async () => {
-        try {
-          const url = await getDownloadURL(task.snapshot.ref);
-          resolve(url);
-        } catch (err) {
-          reject(err);
-        }
-      }
-    );
+function base64ToUint8(b64) {
+  const binary = atob(b64);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function buildFirestoreMediaUri(projectId, kind, totalChunks, mimeType, version) {
+  const params = new URLSearchParams({
+    pid: projectId,
+    chunks: String(totalChunks),
+    mime: mimeType,
+    v: String(version),
   });
+  return `firestore://${kind}?${params.toString()}`;
+}
+
+function parseFirestoreMediaUri(uri) {
+  if (!uri || typeof uri !== 'string' || !uri.startsWith('firestore://')) return null;
+  const rest = uri.slice('firestore://'.length);
+  const qIdx = rest.indexOf('?');
+  const kind = qIdx >= 0 ? rest.slice(0, qIdx) : rest;
+  const params = new URLSearchParams(qIdx >= 0 ? rest.slice(qIdx + 1) : '');
+  return {
+    kind,
+    projectId: params.get('pid') || '',
+    chunks: parseInt(params.get('chunks') || '0', 10) || 0,
+    mimeType: params.get('mime') || 'application/octet-stream',
+    version: parseInt(params.get('v') || '0', 10) || 0,
+  };
 }
 
 function clampNum(val, min, max, fallback) {
@@ -307,7 +302,7 @@ async function listProjects() {
 
 /**
  * Suscripción en tiempo real (onSnapshot) a los proyectos del usuario en Firestore.
- * Cualquier cambio guardado en otro navegador o computadora se refleja al instante.
+ * Cualquier cambio guardado desde otra PC o navegador se refleja al instante.
  */
 function subscribeToProjects(onData, onError) {
   if (!currentUser) {
@@ -324,6 +319,93 @@ function subscribeToProjects(onData, onError) {
       if (typeof onError === 'function') onError(err);
     }
   );
+}
+
+/**
+ * Sube un Blob a la subcolección `video_projects/{projectId}/media_chunks` en fragmentos Base64.
+ * Funciona 100% en el plan gratuito Spark de Firestore sin necesidad de Storage ni CORS.
+ */
+async function uploadBlobAsFirestoreChunks({
+  uid,
+  projectId,
+  kind,
+  blob,
+  fileName,
+  version,
+  onChunkDone,
+}) {
+  const arrayBuf = await blob.arrayBuffer();
+  const fullBytes = new Uint8Array(arrayBuf);
+  const mimeType = resolveMimeType(blob, kind, fileName);
+  const totalChunks = Math.max(1, Math.ceil(fullBytes.length / RAW_CHUNK_BYTES));
+
+  if (totalChunks > MAX_CHUNKS_PER_FILE) {
+    throw new Error(
+      `El archivo "${fileName || kind}" supera el límite máximo soportado (~90 MB). Comprímelo (ej. MP3 192-320 kbps) e inténtalo de nuevo.`
+    );
+  }
+
+  const chunksCol = collection(db, COLLECTION_NAME, projectId, CHUNKS_SUBCOLLECTION);
+
+  // Subir en lotes de 3 fragmentos en paralelo para rapidez sin saturar
+  const concurrency = 3;
+  let nextIdx = 0;
+
+  async function worker() {
+    while (nextIdx < totalChunks) {
+      const idx = nextIdx++;
+      const start = idx * RAW_CHUNK_BYTES;
+      const end = Math.min(fullBytes.length, start + RAW_CHUNK_BYTES);
+      const b64 = uint8ToBase64(fullBytes.subarray(start, end));
+      const chunkId = `${kind}_${String(idx).padStart(4, '0')}`;
+
+      await setDoc(doc(chunksCol, chunkId), {
+        uid,
+        kind,
+        index: idx,
+        total: totalChunks,
+        mimeType,
+        version,
+        data: b64,
+        updatedAt: serverTimestamp(),
+      });
+
+      if (typeof onChunkDone === 'function') {
+        onChunkDone(1);
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.min(concurrency, totalChunks) }, () => worker()));
+
+  return {
+    uri: buildFirestoreMediaUri(projectId, kind, totalChunks, mimeType, version),
+    totalChunks,
+  };
+}
+
+/**
+ * Limpia fragmentos huérfanos antiguos de un tipo de archivo (ej. si el usuario subió
+ * un audio más corto o eliminó el logotipo).
+ */
+async function cleanupStaleChunks(uid, projectId, kind, keepVersion) {
+  try {
+    const chunksCol = collection(db, COLLECTION_NAME, projectId, CHUNKS_SUBCOLLECTION);
+    const q = query(chunksCol, where('uid', '==', uid));
+    const snap = await getDocs(q);
+    const toDelete = [];
+    snap.forEach((docSnap) => {
+      const d = docSnap.data();
+      if (d.kind === kind && (keepVersion === null || d.version !== keepVersion)) {
+        toDelete.push(deleteDoc(docSnap.ref));
+      }
+    });
+    if (toDelete.length > 0) {
+      await Promise.all(toDelete);
+    }
+  } catch {
+    // Limpieza best-effort
+  }
 }
 
 async function saveProject({
@@ -345,10 +427,11 @@ async function saveProject({
   onProgress,
 }) {
   if (!currentUser) {
-    throw new Error('Debes iniciar sesión con Google para guardar en la nube.');
+    throw new Error('Debes iniciar sesión con Google para guardar en Firebase.');
   }
 
   const uid = currentUser.uid;
+  const versionNow = Date.now();
   const emitProgress = (pct, msg) => {
     if (typeof onProgress === 'function') {
       onProgress(Math.max(0, Math.min(100, Math.round(pct))), msg);
@@ -360,93 +443,108 @@ async function saveProject({
   let logoUrl = existingDoc?.logoUrl || '';
 
   const uploads = [];
+  const staleCleanups = [];
 
-  // 1) Decidir qué archivos multimedia necesitan subirse (reutiliza URLs si no cambiaron)
+  // 1) Decidir qué archivos multimedia necesitan subirse (reutiliza existentes si no cambiaron)
   if (audioBlob) {
     const needAudioUpload = !isUpdate || dirtyMedia.audio || !audioUrl;
     if (needAudioUpload) {
-      const ext = extractSafeExtension(audioFileName, audioBlob.type, 'mp3');
       uploads.push({
         key: 'audio',
         label: 'audio',
-        path: `video_projects/${uid}/${projectId}/audio.${ext}`,
         blob: audioBlob,
-        contentType: resolveContentType(audioBlob, 'audio', ext),
+        fileName: audioFileName,
+        chunksEst: Math.max(1, Math.ceil((audioBlob.size || 1) / RAW_CHUNK_BYTES)),
       });
     }
   } else {
+    if (isUpdate && existingDoc?.audioUrl) staleCleanups.push({ kind: 'audio', keepVersion: null });
     audioUrl = '';
   }
 
   if (bgImageBlob) {
     const needBgUpload = !isUpdate || dirtyMedia.bgImage || !backgroundUrl;
     if (needBgUpload) {
-      const ext = extractSafeExtension(bgImageName, bgImageBlob.type, 'jpg');
       uploads.push({
         key: 'background',
         label: 'imagen',
-        path: `video_projects/${uid}/${projectId}/background.${ext}`,
         blob: bgImageBlob,
-        contentType: resolveContentType(bgImageBlob, 'image', ext),
+        fileName: bgImageName,
+        chunksEst: Math.max(1, Math.ceil((bgImageBlob.size || 1) / RAW_CHUNK_BYTES)),
       });
     }
   } else {
+    if (isUpdate && existingDoc?.backgroundUrl)
+      staleCleanups.push({ kind: 'background', keepVersion: null });
     backgroundUrl = '';
   }
 
   if (logoImageBlob) {
     const needLogoUpload = !isUpdate || dirtyMedia.logoImage || !logoUrl;
     if (needLogoUpload) {
-      const ext = extractSafeExtension(logoImageName, logoImageBlob.type, 'png');
       uploads.push({
         key: 'logo',
         label: 'logotipo',
-        path: `video_projects/${uid}/${projectId}/logo.${ext}`,
         blob: logoImageBlob,
-        contentType: resolveContentType(logoImageBlob, 'image', ext),
+        fileName: logoImageName,
+        chunksEst: Math.max(1, Math.ceil((logoImageBlob.size || 1) / RAW_CHUNK_BYTES)),
       });
     }
   } else {
+    if (isUpdate && existingDoc?.logoUrl) staleCleanups.push({ kind: 'logo', keepVersion: null });
     logoUrl = '';
   }
 
-  // 2) Subir archivos modificados a Firebase Storage con progreso combinado real
+  // 2) Subir archivos modificados a Firestore (media_chunks) con progreso real
   if (uploads.length > 0) {
-    const totalBytes = uploads.reduce((sum, u) => sum + (u.blob.size || 1), 0);
-    const transferredByKey = new Map();
+    const totalPlannedChunks = uploads.reduce((sum, u) => sum + u.chunksEst, 0);
+    let doneChunks = 0;
     const labelList = uploads.map((u) => u.label);
     const labelText =
       labelList.length === 1
         ? labelList[0]
         : `${labelList.slice(0, -1).join(', ')} y ${labelList[labelList.length - 1]}`;
 
-    emitProgress(4, `Subiendo ${labelText} a la nube... 4%`);
+    emitProgress(4, `Subiendo ${labelText} a Firebase... 4%`);
 
     for (const item of uploads) {
-      const url = await uploadSingleFile(item.path, item.blob, item.contentType, (sent, total) => {
-        transferredByKey.set(item.key, Math.min(sent, total));
-        let sumSent = 0;
-        transferredByKey.forEach((v) => {
-          sumSent += v;
-        });
-        const pct = Math.min(90, Math.max(5, Math.round((sumSent / Math.max(1, totalBytes)) * 86) + 4));
-        emitProgress(pct, `Subiendo ${labelText} a la nube... ${pct}%`);
+      const res = await uploadBlobAsFirestoreChunks({
+        uid,
+        projectId,
+        kind: item.key,
+        blob: item.blob,
+        fileName: item.fileName,
+        version: versionNow,
+        onChunkDone: (count) => {
+          doneChunks += count;
+          const pct = Math.min(
+            90,
+            Math.max(6, Math.round((doneChunks / Math.max(1, totalPlannedChunks)) * 84) + 5)
+          );
+          emitProgress(pct, `Subiendo ${labelText} a Firebase... ${pct}%`);
+        },
       });
 
-      if (item.key === 'audio') audioUrl = url;
-      if (item.key === 'background') backgroundUrl = url;
-      if (item.key === 'logo') logoUrl = url;
+      if (item.key === 'audio') audioUrl = res.uri;
+      if (item.key === 'background') backgroundUrl = res.uri;
+      if (item.key === 'logo') logoUrl = res.uri;
+
+      if (isUpdate) {
+        staleCleanups.push({ kind: item.key, keepVersion: versionNow });
+      }
     }
   } else {
-    emitProgress(55, 'Sin cambios en multimedia — actualizando configuración en la nube...');
+    emitProgress(55, 'Sin cambios en multimedia — actualizando configuración en Firebase...');
   }
 
-  // 3) Guardar documento en Firestore (`video_projects/{projectId}`)
-  emitProgress(93, 'Guardando metadatos del proyecto en Firestore...');
+  // 3) Guardar metadatos y parámetros en Firestore (`video_projects/{projectId}`)
+  emitProgress(93, 'Guardando proyecto en Firestore...');
 
   const safeThumb =
     typeof thumbnailBase64 === 'string' &&
-    thumbnailBase64.startsWith('data:image/') &&
+    (thumbnailBase64.startsWith('data:image/jpeg;base64,') ||
+      thumbnailBase64.startsWith('data:image/png;base64,') ||
+      thumbnailBase64.startsWith('data:image/webp;base64,')) &&
     thumbnailBase64.length <= 118000
       ? thumbnailBase64
       : '';
@@ -478,12 +576,14 @@ async function saveProject({
     });
   }
 
-  // Limpiar logo antiguo si el usuario lo quitó en esta actualización
-  if (isUpdate && existingDoc?.logoUrl && !logoUrl) {
-    deleteObject(storageRef(storage, existingDoc.logoUrl)).catch(() => {});
+  // Limpiar fragmentos antiguos en segundo plano
+  if (staleCleanups.length > 0) {
+    Promise.all(
+      staleCleanups.map((c) => cleanupStaleChunks(uid, projectId, c.kind, c.keepVersion))
+    ).catch(() => {});
   }
 
-  emitProgress(100, '¡Proyecto sincronizado en la nube!');
+  emitProgress(100, '¡Proyecto guardado y sincronizado en Firebase!');
   return {
     projectId,
     audioUrl,
@@ -495,53 +595,71 @@ async function saveProject({
 
 async function deleteProject(projectDoc) {
   if (!currentUser) {
-    throw new Error('Debes iniciar sesión con Google para eliminar proyectos de la nube.');
+    throw new Error('Debes iniciar sesión con Google para eliminar proyectos de Firebase.');
   }
   const projectId = projectDoc?.projectId || projectDoc?.id;
   if (!projectId) return;
 
-  await deleteDoc(doc(db, COLLECTION_NAME, projectId));
+  // Eliminar primero todos los fragmentos multimedia de la subcolección
+  try {
+    const chunksCol = collection(db, COLLECTION_NAME, projectId, CHUNKS_SUBCOLLECTION);
+    const q = query(chunksCol, where('uid', '==', currentUser.uid));
+    const snap = await getDocs(q);
+    const deletes = [];
+    snap.forEach((docSnap) => deletes.push(deleteDoc(docSnap.ref)));
+    if (deletes.length > 0) {
+      await Promise.all(deletes);
+    }
+  } catch {
+    // Continuar con el borrado del documento principal
+  }
 
-  // Eliminar archivos asociados en Firebase Storage (best-effort)
-  const urls = [projectDoc.audioUrl, projectDoc.backgroundUrl, projectDoc.logoUrl].filter(
-    (u) => typeof u === 'string' && u.startsWith('https://')
-  );
-  await Promise.all(
-    urls.map((url) =>
-      deleteObject(storageRef(storage, url)).catch(() => {
-        // Ignorar si el objeto ya no existe
-      })
-    )
-  );
+  await deleteDoc(doc(db, COLLECTION_NAME, projectId));
 }
 
 /**
- * Descarga audio o imagen desde Firebase Storage como Blob local para que el Canvas
- * y Web Audio API trabajen sin bloqueo CORS ("Tainted canvases may not be exported").
+ * Descarga audio o imagen desde Firestore (`firestore://...`) o URL HTTPS como Blob local
+ * para que el Canvas y Web Audio API trabajen siempre sin bloqueos CORS.
  */
 async function downloadMediaAsBlob(url) {
   if (!url || typeof url !== 'string') return null;
 
-  // 1) Intentar vía SDK oficial de Firebase Storage (usa autenticación y CORS)
-  try {
-    const refObj = storageRef(storage, url);
-    return await getBlob(refObj);
-  } catch (sdkErr) {
-    // 2) Respaldo vía fetch CORS directo sobre la URL de descarga firmada
-    try {
-      const res = await fetch(url, { mode: 'cors', credentials: 'omit' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return await res.blob();
-    } catch (fetchErr) {
-      const msg = String(fetchErr?.message || sdkErr?.message || '');
-      if (msg.toLowerCase().includes('cors') || msg.toLowerCase().includes('failed to fetch')) {
-        throw new Error(
-          'Firebase Storage bloqueó la descarga por CORS. Aplica el archivo storage.cors.json al bucket db-mcloud.firebasestorage.app para habilitar la carga en Canvas.'
-        );
-      }
-      throw fetchErr;
+  // 1) Multimedia guardada en Firestore (`firestore://audio?...`)
+  const parsed = parseFirestoreMediaUri(url);
+  if (parsed && parsed.projectId) {
+    if (!currentUser) {
+      throw new Error('Inicia sesión con Google para descargar los archivos del proyecto.');
     }
+    const chunksCol = collection(db, COLLECTION_NAME, parsed.projectId, CHUNKS_SUBCOLLECTION);
+    const q = query(chunksCol, where('uid', '==', currentUser.uid));
+    const snap = await getDocs(q);
+
+    const matched = [];
+    snap.forEach((docSnap) => {
+      const d = docSnap.data();
+      if (d.kind === parsed.kind && (!parsed.version || d.version === parsed.version)) {
+        matched.push(d);
+      }
+    });
+
+    if (matched.length === 0) {
+      throw new Error(`No se encontraron los datos de "${parsed.kind}" en Firebase.`);
+    }
+
+    matched.sort((a, b) => (a.index || 0) - (b.index || 0));
+    const byteParts = matched.map((c) => base64ToUint8(c.data));
+    const mimeType = matched[0].mimeType || parsed.mimeType || 'application/octet-stream';
+    return new Blob(byteParts, { type: mimeType });
   }
+
+  // 2) Compatibilidad con URLs HTTPS (por si existiera algún proyecto previo en Storage)
+  if (url.startsWith('https://')) {
+    const res = await fetch(url, { mode: 'cors', credentials: 'omit' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.blob();
+  }
+
+  return null;
 }
 
 window.DBVideoCloud = {
@@ -549,7 +667,6 @@ window.DBVideoCloud = {
   app,
   auth,
   db,
-  storage,
   ALLOWED_EMAILS,
   isAllowedEmail,
   onAuthChange,

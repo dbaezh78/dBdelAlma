@@ -6,8 +6,11 @@ rules_version = '2';
 //
 // All primary app data is strictly namespaced under /dBdelAlma/workspace,
 // and the isolated Video Generator module (`modulo/`) stores per-user
-// project documents in /video_projects/{projectId}. All other paths in
-// the shared `db-mcloud` Firebase project remain isolated and denied by default.
+// project documents in /video_projects/{projectId} along with chunked
+// Base64 media files in /video_projects/{projectId}/media_chunks/{chunkId}
+// (enabling 100% Spark-plan operation without Firebase Storage). All other
+// paths in the shared `db-mcloud` Firebase project remain isolated and
+// denied by default.
 //
 // Access Control:
 //   - Whitelist-only collaborative family workspace via Google Sign-In.
@@ -16,8 +19,9 @@ rules_version = '2';
 //       * jdbaezh@gmail.com
 //       * djbaez.bd@gmail.com
 //   - /dBdelAlma/workspace/** is collaborative across whitelisted family members.
-//   - /video_projects/{projectId} is restricted to whitelisted family members
-//     and strictly owner-scoped per authenticated `uid`.
+//   - /video_projects/{projectId} and /video_projects/{projectId}/media_chunks/{chunkId}
+//     are restricted to whitelisted family members and strictly owner-scoped
+//     per authenticated `uid`.
 //   - All other paths are strictly denied by default.
 //
 // Document: /dBdelAlma/workspace
@@ -71,16 +75,30 @@ rules_version = '2';
 //   - songTitle: string (1..200 chars) - Song/project display title
 //   - badgeTitle: string (0..120 chars) - Badge primary label
 //   - badgeSubtitle: string (0..120 chars) - Badge secondary label
-//   - audioUrl: string (0..2000 chars, empty string or https:// URL)
+//   - audioUrl: string (0..2000 chars, empty string, https:// URL, or firestore://(audio|background|logo)?... pointer)
 //   - audioFileName: string (0..260 chars)
-//   - backgroundUrl: string (0..2000 chars, empty string or https:// URL)
+//   - backgroundUrl: string (0..2000 chars, empty string, https:// URL, or firestore://(audio|background|logo)?... pointer)
 //   - bgImageName: string (0..260 chars)
-//   - logoUrl: string (0..2000 chars, empty string or https:// URL)
+//   - logoUrl: string (0..2000 chars, empty string, https:// URL, or firestore://(audio|background|logo)?... pointer)
 //   - logoImageName: string (0..260 chars)
 //   - thumbnailBase64: string (0..120000 chars, empty string or data:image/{jpeg,png,webp};base64,...)
 //   - settings: map (strict 34-key schema covering format, quality, trim,
 //       background framing, visualizer, typography, intro/outro, CTA, and MP4 attributes)
 //   - createdAt: timestamp (near request.time on create, immutable)
+//   - updatedAt: timestamp (near request.time on create and update)
+//
+// Collection: /video_projects/{projectId}/media_chunks/{chunkId}
+// Document ID: Chunk ID (1..128 chars, e.g., audio_0000, background_0000, logo_0000)
+// Owner-scoped per user (`uid`) within the whitelisted family members.
+// Stores chunked Base64 media payloads directly in Firestore for Spark-plan usage.
+// Fields (all required; no extraneous fields allowed):
+//   - uid: string (1..128 chars, equals request.auth.uid on create, immutable)
+//   - kind: string (enum: 'audio' | 'background' | 'logo')
+//   - index: int (0..250, must be < total) - Zero-based chunk index
+//   - total: int (1..250) - Total chunks for this media asset
+//   - mimeType: string (1..120 chars) - MIME type of the reassembled media file
+//   - version: int (>= 0) - Monotonic version marker (e.g., epoch ms) for stale-chunk cleanup
+//   - data: string (1..750000 chars) - Base64-encoded chunk payload
 //   - updatedAt: timestamp (near request.time on create and update)
 //
 // ===============================================================
@@ -281,11 +299,15 @@ service cloud.firestore {
              val <= maxVal;
     }
 
-    // Validate an HTTPS-only URL string or empty string (e.g., Firebase Storage download URLs)
-    function isValidHttpsUrlOrEmpty(val, maxLen) {
+    // Validate a Video Generator media URL: empty string, HTTPS URL, or internal
+    // Firestore chunk pointer (`firestore://(audio|background|logo)?...`).
+    // Strictly blocks http://, javascript:, data:, etc.
+    function isValidMediaUrlOrEmpty(val, maxLen) {
       return val is string &&
              val.size() <= maxLen &&
-             (val.size() == 0 || val.matches('^https://.+'));
+             (val.size() == 0 ||
+              val.matches('^https://.+') ||
+              val.matches('^firestore://(audio|background|logo)\\?.+'));
     }
 
     // Validate thumbnail data URI: empty string or JPEG/PNG/WebP base64 data URI (<= 120,000 chars)
@@ -519,11 +541,11 @@ service cloud.firestore {
              isValidString(data, 'songTitle', 1, 200) &&
              isValidString(data, 'badgeTitle', 0, 120) &&
              isValidString(data, 'badgeSubtitle', 0, 120) &&
-             isValidHttpsUrlOrEmpty(data.audioUrl, 2000) &&
+             isValidMediaUrlOrEmpty(data.audioUrl, 2000) &&
              isValidString(data, 'audioFileName', 0, 260) &&
-             isValidHttpsUrlOrEmpty(data.backgroundUrl, 2000) &&
+             isValidMediaUrlOrEmpty(data.backgroundUrl, 2000) &&
              isValidString(data, 'bgImageName', 0, 260) &&
-             isValidHttpsUrlOrEmpty(data.logoUrl, 2000) &&
+             isValidMediaUrlOrEmpty(data.logoUrl, 2000) &&
              isValidString(data, 'logoImageName', 0, 260) &&
              isValidThumbnailBase64(data.thumbnailBase64) &&
              isValidVideoProjectSettings(data.settings) &&
@@ -543,6 +565,36 @@ service cloud.firestore {
                'uid',
                'createdAt'
              ]);
+    }
+
+    function isValidMediaChunk(data) {
+      let allowedFields = [
+        'uid',
+        'kind',
+        'index',
+        'total',
+        'mimeType',
+        'version',
+        'data',
+        'updatedAt'
+      ];
+      return hasRequiredFields(allowedFields) &&
+             hasOnlyAllowedFields(allowedFields) &&
+             isValidString(data, 'uid', 1, 128) &&
+             data.kind is string &&
+             data.kind in ['audio', 'background', 'logo'] &&
+             data.index is int &&
+             data.index >= 0 &&
+             data.index <= 250 &&
+             data.total is int &&
+             data.total >= 1 &&
+             data.total <= 250 &&
+             data.index < data.total &&
+             isValidString(data, 'mimeType', 1, 120) &&
+             data.version is int &&
+             data.version >= 0 &&
+             isValidString(data, 'data', 1, 750000) &&
+             isTimestampNearNow(data.updatedAt);
     }
 
     // ===============================================================
@@ -609,6 +661,23 @@ service cloud.firestore {
                        isValidVideoProjectUpdate();
       allow delete: if isAllowedFamilyMember() &&
                        resource.data.uid == request.auth.uid;
+
+      // Chunked Base64 media storage subcollection (Spark-plan compatible)
+      match /media_chunks/{chunkId} {
+        allow read: if isAllowedFamilyMember() &&
+                       resource.data.uid == request.auth.uid;
+        allow create: if isAllowedFamilyMember() &&
+                         isValidDocId(projectId) &&
+                         isValidDocId(chunkId) &&
+                         request.resource.data.uid == request.auth.uid &&
+                         isValidMediaChunk(request.resource.data);
+        allow update: if isAllowedFamilyMember() &&
+                         resource.data.uid == request.auth.uid &&
+                         request.resource.data.uid == resource.data.uid &&
+                         isValidMediaChunk(request.resource.data);
+        allow delete: if isAllowedFamilyMember() &&
+                         resource.data.uid == request.auth.uid;
+      }
     }
   }
 }
