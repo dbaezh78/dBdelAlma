@@ -11,6 +11,7 @@ import {
   collection,
   doc,
   getDocs,
+  onSnapshot,
   setDoc,
   updateDoc,
   deleteDoc,
@@ -266,10 +267,7 @@ function timestampToMs(ts) {
   return 0;
 }
 
-async function listProjects() {
-  if (!currentUser) return [];
-  const q = query(collection(db, COLLECTION_NAME), where('uid', '==', currentUser.uid));
-  const snap = await getDocs(q);
+function mapSnapshotToProjects(snap) {
   const rows = [];
   snap.forEach((docSnap) => {
     const data = docSnap.data();
@@ -298,6 +296,34 @@ async function listProjects() {
 
   rows.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   return rows;
+}
+
+async function listProjects() {
+  if (!currentUser) return [];
+  const q = query(collection(db, COLLECTION_NAME), where('uid', '==', currentUser.uid));
+  const snap = await getDocs(q);
+  return mapSnapshotToProjects(snap);
+}
+
+/**
+ * Suscripción en tiempo real (onSnapshot) a los proyectos del usuario en Firestore.
+ * Cualquier cambio guardado en otro navegador o computadora se refleja al instante.
+ */
+function subscribeToProjects(onData, onError) {
+  if (!currentUser) {
+    if (typeof onData === 'function') onData([]);
+    return () => {};
+  }
+  const q = query(collection(db, COLLECTION_NAME), where('uid', '==', currentUser.uid));
+  return onSnapshot(
+    q,
+    (snap) => {
+      if (typeof onData === 'function') onData(mapSnapshotToProjects(snap));
+    },
+    (err) => {
+      if (typeof onError === 'function') onError(err);
+    }
+  );
 }
 
 async function saveProject({
@@ -531,6 +557,7 @@ window.DBVideoCloud = {
   signInWithGoogle,
   signOutUser,
   listProjects,
+  subscribeToProjects,
   saveProject,
   deleteProject,
   downloadMediaAsBlob,

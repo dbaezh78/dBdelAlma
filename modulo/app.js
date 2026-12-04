@@ -320,6 +320,8 @@
   let channelFontPickerApi = null;
   let visualizerPickerApi = null;
   let cachedProjectsForModal = [];
+  let cachedCloudProjectsLive = [];
+  let unsubscribeCloudProjects = null;
 
   // =========================================================================
   // UTILIDADES
@@ -1537,7 +1539,52 @@
       );
     }
 
-    refreshProjectsCount();
+    // Suscripción en tiempo real a Firestore para reflejar cambios al instante desde cualquier equipo
+    if (unsubscribeCloudProjects) {
+      unsubscribeCloudProjects();
+      unsubscribeCloudProjects = null;
+    }
+
+    if (user && window.DBVideoCloud && typeof window.DBVideoCloud.subscribeToProjects === 'function') {
+      unsubscribeCloudProjects = window.DBVideoCloud.subscribeToProjects(
+        async (cloudRows) => {
+          cachedCloudProjectsLive = cloudRows;
+          await syncProjectsViewFromLiveCache();
+        },
+        (err) => {
+          console.warn('Error en suscripción en tiempo real de Firestore:', err);
+          if (String(err?.message || '').toLowerCase().includes('permission')) {
+            showAlert(
+              'Firestore bloqueó el acceso a "video_projects" (Missing or insufficient permissions). Publica las reglas actualizadas de firestore.rules en Firebase Console → db-mcloud → Firestore Database → Reglas.',
+              'error'
+            );
+          }
+          refreshProjectsCount();
+        }
+      );
+    } else {
+      cachedCloudProjectsLive = [];
+      refreshProjectsCount();
+    }
+  }
+
+  async function syncProjectsViewFromLiveCache() {
+    const localRows = await window.DBVideoProjects.listProjects().catch(() => []);
+    const byId = new Map();
+    cachedCloudProjectsLive.forEach((row) => {
+      byId.set(row.id, { ...row, source: 'cloud' });
+    });
+    localRows.forEach((row) => {
+      if (!byId.has(row.id)) {
+        byId.set(row.id, { ...row, source: 'local' });
+      }
+    });
+    const merged = Array.from(byId.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    els.projectsCountBadge.textContent = String(merged.length);
+    cachedProjectsForModal = merged;
+    if (els.projectsModal && !els.projectsModal.classList.contains('hidden')) {
+      renderProjectsModalList();
+    }
   }
 
   function initCloudIntegration() {
@@ -1671,6 +1718,25 @@
       const settingsSnapshot = collectSettingsSnapshot();
       const localThumb = captureCanvasThumbnail(320, 0.72);
       const cloudThumb = captureCloudThumbnail();
+
+      // Priorizar siempre el guardado en Firebase: si no hay sesión iniciada y hay internet,
+      // abrir inicio de sesión con Google automáticamente para que se refleje en cualquier equipo.
+      if (window.DBVideoCloud && !state.cloudUser && navigator.onLine !== false) {
+        showAlert('Inicia sesión con Google para guardar el proyecto en Firebase...', 'info');
+        try {
+          const signedUser = await window.DBVideoCloud.signInWithGoogle();
+          if (signedUser) {
+            state.cloudUser = signedUser;
+          }
+        } catch (authErr) {
+          showAlert(
+            authErr instanceof Error ? authErr.message : 'No se pudo iniciar sesión con Google.',
+            'error'
+          );
+          return;
+        }
+      }
+
       const isCloudSignedIn = Boolean(window.DBVideoCloud && state.cloudUser);
 
       if (isCloudSignedIn) {
