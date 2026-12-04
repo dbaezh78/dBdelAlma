@@ -346,6 +346,24 @@
       case 'cascadePills':
         drawStyleCascadePills(ctx, drawOpts);
         break;
+      case 'romanticAcoustic':
+        drawStyleRomanticAcoustic(ctx, drawOpts);
+        break;
+      case 'cyberNeonGlow':
+        drawStyleCyberNeonGlow(ctx, drawOpts);
+        break;
+      case 'pureGlassMinimal':
+        drawStylePureGlassMinimal(ctx, drawOpts);
+        break;
+      case 'cinemaLowerThird':
+        drawStyleCinemaLowerThird(ctx, drawOpts);
+        break;
+      case 'youtubeClassicCursor':
+        drawStyleYoutubeClassicCursor(ctx, drawOpts);
+        break;
+      case 'compactShorts9x16':
+        drawStyleCompactShorts(ctx, drawOpts);
+        break;
       case 'classicCard':
       default:
         drawStyleClassicCard(ctx, drawOpts);
@@ -1071,6 +1089,601 @@
       ctx.fillText(subText, tx, 1);
       ctx.restore();
     }
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // HELPER: Corazón vectorial y cursor de ratón para los estilos nuevos
+  // =========================================================================
+  function drawHeartIcon(ctx, size, color) {
+    const s = size / 24;
+    ctx.save();
+    ctx.scale(s, s);
+    ctx.translate(-12, -12);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(12, 20.5);
+    ctx.bezierCurveTo(12, 20.5, 3, 14.5, 3, 8.6);
+    ctx.bezierCurveTo(3, 5.4, 5.5, 3.2, 8.3, 3.2);
+    ctx.bezierCurveTo(10.1, 3.2, 11.4, 4.2, 12, 5.4);
+    ctx.bezierCurveTo(12.6, 4.2, 13.9, 3.2, 15.7, 3.2);
+    ctx.bezierCurveTo(18.5, 3.2, 21, 5.4, 21, 8.6);
+    ctx.bezierCurveTo(21, 14.5, 12, 20.5, 12, 20.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawPointerCursor(ctx, x, y, size, pressing) {
+    const s = (size / 22) * (pressing ? 0.84 : 1);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(s, s);
+    ctx.shadowColor = 'rgba(0,0,0,0.6)';
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, 17);
+    ctx.lineTo(4.4, 13.2);
+    ctx.lineTo(7.4, 19.6);
+    ctx.lineTo(10.2, 18.2);
+    ctx.lineTo(7.2, 11.8);
+    ctx.lineTo(12.8, 11.8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // ESTILO 7: Romántico / Acústico (Elegante con Brillo Cálido y Corazones)
+  // =========================================================================
+  function drawStyleRomanticAcoustic(ctx, o) {
+    const { localT, labels, badgeRect, badgeBottom, gapBelowBadge, ctaH, fontSize, iconSize, accent } = o;
+    const slide = getSlideProgress(localT);
+    if (slide <= 0.001) return;
+
+    const restY = badgeBottom + gapBelowBadge;
+    const hiddenY = badgeBottom - ctaH - 4;
+    const y = hiddenY + (restY - hiddenY) * slide;
+
+    const liked = localT >= 1.25;
+    const subscribed = localT >= 2.55;
+    const bellRinging = localT >= 3.05;
+    const likeP = clamp01((localT - 1.25) / 0.55);
+    const ringP = clamp01((localT - 3.05) / 0.85);
+
+    const likeText = liked ? labels.liked : labels.like;
+    const subText = subscribed ? labels.subscribed : labels.subscribe;
+    const fSize = Math.round(fontSize * 0.9);
+    const iSize = Math.round(iconSize * 0.88);
+    const padX = Math.round(ctaH * 0.44);
+
+    ctx.save();
+    ctx.font = `600 italic ${fSize}px "Playfair Display", Georgia, serif`;
+    const likeW = ctx.measureText(likeText).width;
+    const subW = ctx.measureText(subText).width;
+    const totalW = Math.round(padX * 2 + iSize + 8 + likeW + 22 + subW + 14 + iSize);
+    const x = badgeRect.pillX + badgeRect.pillW - totalW;
+    const cy = y + ctaH / 2;
+
+    ctx.globalAlpha *= clamp01(slide * 1.4);
+
+    // Cápsula cálida oscura translúcida con borde oro rosa / acento
+    const bgGrad = ctx.createLinearGradient(x, y, x + totalW, y + ctaH);
+    bgGrad.addColorStop(0, 'rgba(30, 18, 22, 0.86)');
+    bgGrad.addColorStop(1, 'rgba(20, 14, 16, 0.88)');
+    ctx.fillStyle = bgGrad;
+    ctx.strokeStyle = accent.border;
+    ctx.lineWidth = 1.8;
+    ctx.shadowColor = accent.glow;
+    ctx.shadowBlur = 16;
+    drawRoundedRect(ctx, x, y, totalW, ctaH, ctaH / 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Ícono Like / Corazón cálido
+    const likeCx = x + padX + iSize * 0.5;
+    const likeBounce = liked ? 1 + Math.sin(likeP * Math.PI) * 0.24 : 1;
+    ctx.save();
+    ctx.translate(likeCx, cy);
+    ctx.scale(likeBounce, likeBounce);
+    drawHeartIcon(ctx, iSize, liked ? '#fb7185' : accent.bright);
+    ctx.restore();
+
+    // Corazones pequeños flotantes al dar Like
+    if (liked && likeP < 1) {
+      for (let h = 0; h < 3; h++) {
+        ctx.save();
+        ctx.globalAlpha *= (1 - likeP) * 0.9;
+        ctx.translate(likeCx + (h - 1) * 11 * likeP, cy - likeP * (18 + h * 7));
+        drawHeartIcon(ctx, iSize * 0.42, h === 1 ? '#fda4af' : accent.bright);
+        ctx.restore();
+      }
+    }
+
+    ctx.fillStyle = liked ? '#ffe4e6' : '#f5f5f4';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.shadowBlur = 0;
+    ctx.fillText(likeText, x + padX + iSize + 8, cy + 1);
+
+    // Separador sutil
+    const sepX = x + padX + iSize + 8 + likeW + 11;
+    ctx.fillStyle = accent.border;
+    ctx.fillRect(sepX, y + ctaH * 0.25, 1.2, ctaH * 0.5);
+
+    // Texto Suscribirse cálido
+    const subX = sepX + 11;
+    ctx.fillStyle = subscribed ? accent.bright : accent.primary;
+    ctx.fillText(subText, subX, cy + 1);
+
+    // Campanita
+    const bellCx = subX + subW + 10 + iSize * 0.5;
+    const bellRot = bellRinging ? Math.sin(ringP * Math.PI * 5) * 0.28 * (1 - ringP * 0.5) : 0;
+    ctx.save();
+    ctx.translate(bellCx, cy);
+    ctx.rotate(bellRot);
+    drawBellIcon(ctx, iSize * 0.92, bellRinging ? accent.bright : '#e7e5e4', bellRinging, ringP);
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // ESTILO 8: Neón Brillante Cyber (Doble Halo Luminoso)
+  // =========================================================================
+  function drawStyleCyberNeonGlow(ctx, o) {
+    const { localT, labels, badgeRect, badgeBottom, gapBelowBadge, ctaH, fontSize, iconSize, accent } = o;
+    const slide = getSlideProgress(localT);
+    if (slide <= 0.001) return;
+
+    const restY = badgeBottom + gapBelowBadge;
+    const hiddenY = badgeBottom - ctaH - 4;
+    const y = hiddenY + (restY - hiddenY) * slide;
+
+    const liked = localT >= 1.2;
+    const subscribed = localT >= 2.5;
+    const bellRinging = localT >= 3.05;
+    const likeP = clamp01((localT - 1.2) / 0.45);
+    const subP = clamp01((localT - 2.5) / 0.45);
+    const ringP = clamp01((localT - 3.05) / 0.85);
+
+    const likeText = liked ? labels.liked : labels.like;
+    const subText = subscribed ? labels.subscribed : labels.subscribe;
+    const fSize = Math.round(fontSize * 0.88);
+    const iSize = Math.round(iconSize * 0.88);
+    const padX = Math.round(ctaH * 0.42);
+
+    ctx.save();
+    ctx.font = `800 ${fSize}px "Montserrat", "Plus Jakarta Sans", sans-serif`;
+    const likeW = ctx.measureText(likeText).width;
+    const subW = ctx.measureText(subText).width;
+    const totalW = Math.round(padX * 2 + iSize + 8 + likeW + 22 + subW + 14 + iSize);
+    const x = badgeRect.pillX + badgeRect.pillW - totalW;
+    const cy = y + ctaH / 2;
+
+    ctx.globalAlpha *= clamp01(slide * 1.45);
+
+    // Doble halo neón intenso (sin fondo opaco pesado)
+    ctx.fillStyle = 'rgba(6, 10, 18, 0.72)';
+    drawRoundedRect(ctx, x, y, totalW, ctaH, ctaH / 2);
+    ctx.fill();
+
+    ctx.strokeStyle = accent.primary;
+    ctx.lineWidth = 2.6;
+    ctx.shadowColor = accent.glow;
+    ctx.shadowBlur = 24;
+    drawRoundedRect(ctx, x, y, totalW, ctaH, ctaH / 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.0;
+    ctx.globalAlpha *= 0.75;
+    drawRoundedRect(ctx, x + 2, y + 2, totalW - 4, ctaH - 4, (ctaH - 4) / 2);
+    ctx.stroke();
+    ctx.globalAlpha = clamp01(slide * 1.45);
+
+    // Like neón
+    const likeCx = x + padX + iSize * 0.5;
+    ctx.save();
+    ctx.translate(likeCx, cy);
+    ctx.scale(liked ? 1 + Math.sin(likeP * Math.PI) * 0.2 : 1, liked ? 1 + Math.sin(likeP * Math.PI) * 0.2 : 1);
+    ctx.shadowColor = liked ? '#38bdf8' : accent.glow;
+    ctx.shadowBlur = 14;
+    drawThumbIcon(ctx, iSize, liked ? '#38bdf8' : '#e2e8f0', null, true);
+    ctx.restore();
+    if (liked) drawBurstParticles(ctx, likeCx, cy, iSize * 0.78, likeP, '#7dd3fc');
+
+    ctx.fillStyle = liked ? '#e0f2fe' : '#f8fafc';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = accent.glow;
+    ctx.shadowBlur = 10;
+    ctx.fillText(likeText, x + padX + iSize + 8, cy + 1);
+
+    // Suscribirse neón
+    const subX = x + padX + iSize + 8 + likeW + 22;
+    ctx.fillStyle = subscribed ? accent.bright : '#fb7185';
+    ctx.shadowColor = subscribed ? accent.glow : 'rgba(244, 63, 94, 0.9)';
+    ctx.shadowBlur = 14;
+    ctx.fillText(subText, subX, cy + 1);
+    if (subscribed) drawBurstParticles(ctx, subX + subW * 0.5, cy, iSize * 0.7, subP, accent.bright);
+
+    // Campanita neón
+    const bellCx = subX + subW + 10 + iSize * 0.5;
+    ctx.save();
+    ctx.translate(bellCx, cy);
+    ctx.rotate(bellRinging ? Math.sin(ringP * Math.PI * 6) * 0.3 * (1 - ringP * 0.4) : 0);
+    ctx.shadowColor = accent.glow;
+    ctx.shadowBlur = 14;
+    drawBellIcon(ctx, iSize * 0.9, bellRinging ? accent.bright : '#cbd5e1', bellRinging, ringP);
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // ESTILO 9: Minimalista Translúcido (Glassmorphism Puro)
+  // =========================================================================
+  function drawStylePureGlassMinimal(ctx, o) {
+    const { localT, labels, badgeRect, badgeBottom, gapBelowBadge, ctaH, fontSize, iconSize, accent } = o;
+    const slide = getSlideProgress(localT);
+    if (slide <= 0.001) return;
+
+    const restY = badgeBottom + gapBelowBadge;
+    const hiddenY = badgeBottom - ctaH - 4;
+    const y = hiddenY + (restY - hiddenY) * slide;
+
+    const liked = localT >= 1.25;
+    const subscribed = localT >= 2.55;
+    const bellRinging = localT >= 3.1;
+    const likeP = clamp01((localT - 1.25) / 0.45);
+    const ringP = clamp01((localT - 3.1) / 0.8);
+
+    const likeText = liked ? labels.liked : labels.like;
+    const subText = subscribed ? labels.subscribed : labels.subscribe;
+    const fSize = Math.round(fontSize * 0.86);
+    const iSize = Math.round(iconSize * 0.84);
+    const padX = Math.round(ctaH * 0.44);
+
+    ctx.save();
+    ctx.font = `600 ${fSize}px "Montserrat", "Plus Jakarta Sans", sans-serif`;
+    const likeW = ctx.measureText(likeText).width;
+    const subW = ctx.measureText(subText).width;
+    const totalW = Math.round(padX * 2 + iSize + 8 + likeW + 22 + subW + 14 + iSize);
+    const x = badgeRect.pillX + badgeRect.pillW - totalW;
+    const cy = y + ctaH / 2;
+
+    ctx.globalAlpha *= clamp01(slide * 1.4);
+
+    // Vidrio translúcido limpio con reflejo superior sutil
+    const glassGrad = ctx.createLinearGradient(x, y, x, y + ctaH);
+    glassGrad.addColorStop(0, 'rgba(255, 255, 255, 0.22)');
+    glassGrad.addColorStop(1, 'rgba(255, 255, 255, 0.08)');
+    ctx.fillStyle = glassGrad;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.38)';
+    ctx.lineWidth = 1.2;
+    drawRoundedRect(ctx, x, y, totalW, ctaH, ctaH / 2);
+    ctx.fill();
+    ctx.stroke();
+
+    const likeCx = x + padX + iSize * 0.5;
+    ctx.save();
+    ctx.translate(likeCx, cy);
+    ctx.scale(liked ? 1 + Math.sin(likeP * Math.PI) * 0.16 : 1, liked ? 1 + Math.sin(likeP * Math.PI) * 0.16 : 1);
+    drawThumbIcon(ctx, iSize, liked ? accent.bright : '#ffffff', null, liked);
+    if (!liked) drawThumbIcon(ctx, iSize, '#ffffff', '#ffffff', false);
+    ctx.restore();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.shadowColor = 'rgba(0,0,0,0.45)';
+    ctx.shadowBlur = 6;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(likeText, x + padX + iSize + 8, cy + 1);
+
+    const sepX = x + padX + iSize + 8 + likeW + 11;
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    ctx.fillRect(sepX, y + ctaH * 0.28, 1, ctaH * 0.44);
+
+    const subX = sepX + 11;
+    ctx.fillStyle = subscribed ? accent.bright : '#ffffff';
+    ctx.fillText(subText, subX, cy + 1);
+
+    const bellCx = subX + subW + 10 + iSize * 0.5;
+    ctx.save();
+    ctx.translate(bellCx, cy);
+    ctx.rotate(bellRinging ? Math.sin(ringP * Math.PI * 5) * 0.24 * (1 - ringP * 0.5) : 0);
+    drawBellIcon(ctx, iSize * 0.88, bellRinging ? accent.bright : '#ffffff', bellRinging, ringP);
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // ESTILO 10: Cinta Cinematográfica Inferior (Lower Third Cinema)
+  // =========================================================================
+  function drawStyleCinemaLowerThird(ctx, o) {
+    const { localT, labels, badgeRect, badgeBottom, gapBelowBadge, ctaH, fontSize, iconSize, accent } = o;
+    const slide = getSlideProgress(localT);
+    if (slide <= 0.001) return;
+
+    const restY = badgeBottom + gapBelowBadge;
+    const hiddenY = badgeBottom - ctaH - 4;
+    const y = hiddenY + (restY - hiddenY) * slide;
+
+    const liked = localT >= 1.25;
+    const subscribed = localT >= 2.55;
+    const bellRinging = localT >= 3.1;
+    const ringP = clamp01((localT - 3.1) / 0.85);
+
+    const likeText = liked ? labels.liked : labels.like;
+    const subText = subscribed ? labels.subscribed : labels.subscribe;
+    const fSize = Math.round(fontSize * 0.86);
+    const iSize = Math.round(iconSize * 0.86);
+    const padX = Math.round(ctaH * 0.4);
+
+    ctx.save();
+    ctx.font = `700 ${fSize}px "Montserrat", "Plus Jakarta Sans", sans-serif`;
+    const likeW = ctx.measureText(likeText).width;
+    const subW = ctx.measureText(subText).width;
+    const totalW = Math.round(10 + padX * 2 + iSize + 8 + likeW + 24 + subW + 14 + iSize);
+    const x = badgeRect.pillX + badgeRect.pillW - totalW;
+    const cy = y + ctaH / 2;
+
+    // Despliegue horizontal tipo cortina cinematográfica
+    const revealW = totalW * clamp01(slide * 1.15);
+    ctx.beginPath();
+    ctx.rect(x + totalW - revealW, y - 4, revealW + 4, ctaH + 8);
+    ctx.clip();
+
+    // Fondo barra cine oscura + barra vertical de acento a la izquierda
+    ctx.fillStyle = 'rgba(12, 12, 14, 0.86)';
+    drawRoundedRect(ctx, x, y, totalW, ctaH, 6);
+    ctx.fill();
+
+    ctx.fillStyle = accent.primary;
+    ctx.fillRect(x, y, 5, ctaH);
+    ctx.fillStyle = accent.border;
+    ctx.fillRect(x, y + ctaH - 1.5, totalW, 1.5);
+
+    const likeCx = x + 10 + padX + iSize * 0.5;
+    ctx.save();
+    ctx.translate(likeCx, cy);
+    drawThumbIcon(ctx, iSize, liked ? accent.bright : '#d4d4d8', null, true);
+    ctx.restore();
+
+    ctx.fillStyle = liked ? accent.bright : '#f4f4f5';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(likeText, x + 10 + padX + iSize + 8, cy + 1);
+
+    const subX = x + 10 + padX + iSize + 8 + likeW + 24;
+    ctx.fillStyle = subscribed ? '#a1a1aa' : '#ef4444';
+    ctx.fillText(subText, subX, cy + 1);
+
+    const bellCx = subX + subW + 10 + iSize * 0.5;
+    ctx.save();
+    ctx.translate(bellCx, cy);
+    ctx.rotate(bellRinging ? Math.sin(ringP * Math.PI * 5) * 0.26 * (1 - ringP * 0.5) : 0);
+    drawBellIcon(ctx, iSize * 0.9, bellRinging ? accent.bright : '#e4e4e7', bellRinging, ringP);
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // ESTILO 11: Botón Rojo Clásico YouTube con Cursor Animado
+  // =========================================================================
+  function drawStyleYoutubeClassicCursor(ctx, o) {
+    const { localT, labels, badgeRect, badgeBottom, gapBelowBadge, ctaH, fontSize, iconSize } = o;
+    const slide = getSlideProgress(localT);
+    if (slide <= 0.001) return;
+
+    const restY = badgeBottom + gapBelowBadge;
+    const hiddenY = badgeBottom - ctaH - 4;
+    const y = hiddenY + (restY - hiddenY) * slide;
+
+    const liked = localT >= 1.35;
+    const subscribed = localT >= 2.65;
+    const bellRinging = localT >= 3.25;
+    const likeP = clamp01((localT - 1.35) / 0.4);
+    const subP = clamp01((localT - 2.65) / 0.4);
+    const ringP = clamp01((localT - 3.25) / 0.75);
+
+    const likeText = liked ? labels.liked : labels.like;
+    const subText = subscribed ? labels.subscribed : labels.subscribe;
+    const fSize = Math.round(fontSize * 0.88);
+    const iSize = Math.round(iconSize * 0.88);
+    const padX = Math.round(ctaH * 0.38);
+    const gap = Math.round(ctaH * 0.22);
+
+    ctx.save();
+    ctx.font = `700 ${fSize}px "Montserrat", "Plus Jakarta Sans", sans-serif`;
+    const likeW = Math.round(padX * 2 + iSize + 7 + ctx.measureText(likeText).width);
+    const subW = Math.round(padX * 2 + ctx.measureText(subText).width);
+    const bellW = Math.round(ctaH * 0.96);
+    const totalW = likeW + gap + subW + gap + bellW;
+    const x = badgeRect.pillX + badgeRect.pillW - totalW;
+    const cy = y + ctaH / 2;
+
+    ctx.globalAlpha *= clamp01(slide * 1.4);
+
+    // 1) Botón Like blanco/azul clásico
+    const likeClick = localT >= 1.25 && localT <= 1.48;
+    const likeScale = likeClick ? 0.93 : 1;
+    const likeCenterX = x + likeW * 0.5;
+    ctx.save();
+    ctx.translate(likeCenterX, cy);
+    ctx.scale(likeScale, likeScale);
+    ctx.fillStyle = liked ? '#065fd4' : '#f1f5f9';
+    ctx.shadowColor = 'rgba(0,0,0,0.4)';
+    ctx.shadowBlur = 10;
+    drawRoundedRect(ctx, -likeW / 2, -ctaH / 2, likeW, ctaH, ctaH / 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    ctx.save();
+    ctx.translate(-likeW / 2 + padX + iSize * 0.5, 0);
+    drawThumbIcon(ctx, iSize, liked ? '#ffffff' : '#0f172a', null, true);
+    ctx.restore();
+    if (liked) drawBurstParticles(ctx, -likeW / 2 + padX + iSize * 0.5, 0, iSize * 0.72, likeP, '#93c5fd');
+
+    ctx.fillStyle = liked ? '#ffffff' : '#0f172a';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(likeText, -likeW / 2 + padX + iSize + 7, 1);
+    ctx.restore();
+
+    // 2) Botón Suscribirse Rojo YouTube clásico (#FF0000 -> Gris Suscrito)
+    const subX = x + likeW + gap;
+    const subCenterX = subX + subW * 0.5;
+    const subClick = localT >= 2.55 && localT <= 2.78;
+    const subScale = subClick ? 0.93 : 1;
+    ctx.save();
+    ctx.translate(subCenterX, cy);
+    ctx.scale(subScale, subScale);
+    ctx.fillStyle = subscribed ? '#3f3f46' : '#ff0000';
+    ctx.shadowColor = subscribed ? 'rgba(0,0,0,0.4)' : 'rgba(255,0,0,0.45)';
+    ctx.shadowBlur = 12;
+    drawRoundedRect(ctx, -subW / 2, -ctaH / 2, subW, ctaH, ctaH / 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(subText, 0, 1);
+    if (subscribed) drawBurstParticles(ctx, 0, 0, iSize * 0.7, subP, '#fca5a5');
+    ctx.restore();
+
+    // 3) Botón circular Campanita
+    const bellX = subX + subW + gap;
+    const bellCenterX = bellX + bellW * 0.5;
+    const bellClick = localT >= 3.15 && localT <= 3.35;
+    ctx.save();
+    ctx.translate(bellCenterX, cy);
+    ctx.scale(bellClick ? 0.92 : 1, bellClick ? 0.92 : 1);
+    ctx.fillStyle = bellRinging ? '#27272a' : 'rgba(24,24,27,0.85)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, ctaH * 0.48, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.rotate(bellRinging ? Math.sin(ringP * Math.PI * 6) * 0.3 * (1 - ringP * 0.4) : 0);
+    drawBellIcon(ctx, iSize * 0.92, bellRinging ? '#facc15' : '#f4f4f5', bellRinging, ringP);
+    ctx.restore();
+
+    // 4) Cursor animado que recorre Like -> Suscribirse -> Campanita
+    if (localT >= 0.55 && localT <= 3.95) {
+      let curX = likeCenterX;
+      let curY = cy + ctaH * 0.85;
+      if (localT < 1.25) {
+        const p = easeOutCubic((localT - 0.55) / 0.7);
+        curX = likeCenterX + (1 - p) * 28;
+        curY = cy + (1 - p) * (ctaH * 0.95) + 4;
+      } else if (localT < 1.75) {
+        curX = likeCenterX;
+        curY = cy + 4;
+      } else if (localT < 2.55) {
+        const p = easeOutCubic((localT - 1.75) / 0.8);
+        curX = likeCenterX + (subCenterX - likeCenterX) * p;
+        curY = cy + 4 - Math.sin(p * Math.PI) * 8;
+      } else if (localT < 2.85) {
+        curX = subCenterX;
+        curY = cy + 4;
+      } else if (localT < 3.2) {
+        const p = easeOutCubic((localT - 2.85) / 0.35);
+        curX = subCenterX + (bellCenterX - subCenterX) * p;
+        curY = cy + 4;
+      } else {
+        const p = easeInCubic((localT - 3.2) / 0.75);
+        curX = bellCenterX + p * 22;
+        curY = cy + 4 + p * (ctaH * 0.9);
+      }
+
+      drawPointerCursor(ctx, curX, curY, iSize * 0.95, likeClick || subClick || bellClick);
+    }
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // ESTILO 12: Compacto Vertical Shorts (Optimizado para 9:16)
+  // =========================================================================
+  function drawStyleCompactShorts(ctx, o) {
+    const { localT, labels, badgeRect, badgeBottom, gapBelowBadge, ctaH, fontSize, iconSize, accent } = o;
+    const slide = getSlideProgress(localT);
+    if (slide <= 0.001) return;
+
+    const compactH = Math.round(ctaH * 0.84);
+    const restY = badgeBottom + Math.max(6, Math.round(gapBelowBadge * 0.85));
+    const hiddenY = badgeBottom - compactH - 4;
+    const y = hiddenY + (restY - hiddenY) * slide;
+
+    const liked = localT >= 1.2;
+    const subscribed = localT >= 2.45;
+    const bellRinging = localT >= 3.0;
+    const likeP = clamp01((localT - 1.2) / 0.4);
+    const ringP = clamp01((localT - 3.0) / 0.85);
+
+    const subText = subscribed ? labels.subscribed : labels.subscribe;
+    const fSize = Math.round(fontSize * 0.82);
+    const iSize = Math.round(iconSize * 0.78);
+    const padX = Math.round(compactH * 0.36);
+
+    ctx.save();
+    ctx.font = `800 ${fSize}px "Montserrat", "Plus Jakarta Sans", sans-serif`;
+    const subW = ctx.measureText(subText).width;
+    const likeChipW = Math.round(compactH * 1.15);
+    const subChipW = Math.round(padX * 2 + subW + 8 + iSize);
+    const totalW = likeChipW + 8 + subChipW;
+    const x = badgeRect.pillX + badgeRect.pillW - totalW;
+    const cy = y + compactH / 2;
+
+    ctx.globalAlpha *= clamp01(slide * 1.45);
+
+    // Chip compacto de Like (solo pulgar + destello)
+    ctx.save();
+    ctx.translate(x + likeChipW * 0.5, cy);
+    const lBounce = liked ? 1 + Math.sin(likeP * Math.PI) * 0.18 : 1;
+    ctx.scale(lBounce, lBounce);
+    ctx.fillStyle = liked ? '#2563eb' : 'rgba(15, 23, 42, 0.86)';
+    ctx.strokeStyle = liked ? '#93c5fd' : accent.border;
+    ctx.lineWidth = 1.4;
+    drawRoundedRect(ctx, -likeChipW / 2, -compactH / 2, likeChipW, compactH, compactH / 2);
+    ctx.fill();
+    ctx.stroke();
+    drawThumbIcon(ctx, iSize, '#ffffff', null, true);
+    if (liked) drawBurstParticles(ctx, 0, 0, iSize * 0.75, likeP, '#93c5fd');
+    ctx.restore();
+
+    // Chip compacto de Suscribirse + Campanita integrada
+    const subX = x + likeChipW + 8;
+    ctx.fillStyle = subscribed ? 'rgba(39, 39, 42, 0.92)' : '#ef4444';
+    ctx.strokeStyle = subscribed ? accent.border : 'rgba(254, 202, 202, 0.45)';
+    ctx.lineWidth = 1.4;
+    drawRoundedRect(ctx, subX, y, subChipW, compactH, compactH / 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(subText, subX + padX, cy + 1);
+
+    const bellCx = subX + padX + subW + 8 + iSize * 0.45;
+    ctx.save();
+    ctx.translate(bellCx, cy);
+    ctx.rotate(bellRinging ? Math.sin(ringP * Math.PI * 6) * 0.28 * (1 - ringP * 0.4) : 0);
+    drawBellIcon(ctx, iSize * 0.85, bellRinging ? accent.bright : '#ffffff', bellRinging, ringP);
+    ctx.restore();
 
     ctx.restore();
   }

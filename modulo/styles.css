@@ -267,6 +267,11 @@ body {
   letter-spacing: 0.01em;
 }
 
+.card-reset-btn {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
 /* Format buttons */
 .format-grid {
   display: grid;
@@ -444,9 +449,25 @@ select:disabled {
 
 #waveformCanvas {
   width: 100%;
-  height: 54px;
+  height: 62px;
   display: block;
   border-radius: 6px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+
+#waveformCanvas.is-dragging {
+  cursor: grabbing;
+}
+
+.waveform-hint {
+  margin-top: 5px;
+  font-size: 10px;
+  color: var(--text-muted);
+  text-align: center;
+  opacity: 0.85;
 }
 
 .waveform-times {
@@ -582,6 +603,48 @@ input[type='range'] {
   border-radius: 50%;
   box-shadow: 0 0 8px rgba(255, 255, 255, 0.25);
   flex-shrink: 0;
+}
+
+.accent-swatch-custom {
+  grid-column: 1 / -1;
+  justify-content: flex-start;
+  position: relative;
+}
+
+.custom-color-input {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.custom-color-input::-webkit-color-swatch-wrapper {
+  padding: 2px;
+}
+
+.custom-color-input::-webkit-color-swatch {
+  border: none;
+  border-radius: 4px;
+}
+
+.custom-color-text {
+  font-weight: 700;
+}
+
+.custom-hex-badge {
+  margin-left: auto;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #fde68a;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 2px 7px;
+  border-radius: 6px;
 }
 
 /* ============ STAGE AREA (RIGHT) ============ */

@@ -231,6 +231,7 @@ function sanitizeSettingsForFirestore(s) {
     wavePosY16x9: clampNum(s.wavePosY16x9, 0, 100, 10),
     wavePosY9x16: clampNum(s.wavePosY9x16, 0, 100, 30),
     accentKey: cleanStr(s.accentKey || 'gold', 32, 'gold') || 'gold',
+    customAccentHex: cleanStr(s.customAccentHex || '#f43f5e', 16, '#f43f5e'),
     songTitle: cleanStr(s.songTitle, 200),
     titleFont: cleanStr(s.titleFont || 'Montserrat', 120, 'Montserrat') || 'Montserrat',
     titleSize: clampNum(s.titleSize, 40, 250, 100),
@@ -238,10 +239,12 @@ function sanitizeSettingsForFirestore(s) {
     channelSubtitle: cleanStr(s.channelSubtitle, 120),
     channelFont: cleanStr(s.channelFont || 'Montserrat', 120, 'Montserrat') || 'Montserrat',
     channelSize: clampNum(s.channelSize, 40, 250, 100),
+    badgePosX: clampNum(s.badgePosX, -100, 100, 0),
+    badgePosY: clampNum(s.badgePosY, -100, 100, 0),
     introEffect: validIntro.includes(s.introEffect) ? s.introEffect : 'fade',
-    introDuration: clampNum(s.introDuration, 0, 15, 2),
+    introDuration: clampNum(s.introDuration, 0, 20, 2),
     outroEffect: validOutro.includes(s.outroEffect) ? s.outroEffect : 'fade',
-    outroDuration: clampNum(s.outroDuration, 0, 15, 3),
+    outroDuration: clampNum(s.outroDuration, 0, 20, 3),
     ctaEnabled: Boolean(s.ctaEnabled),
     ctaStyle: cleanStr(s.ctaStyle || 'classicCard', 64, 'classicCard') || 'classicCard',
     ctaLang: s.ctaLang === 'en' ? 'en' : 'es',
@@ -336,6 +339,9 @@ async function uploadBlobAsFirestoreChunks({
 }) {
   const arrayBuf = await blob.arrayBuffer();
   const fullBytes = new Uint8Array(arrayBuf);
+  if (fullBytes.length === 0) {
+    throw new Error(`El archivo "${fileName || kind}" está vacío (0 bytes).`);
+  }
   const mimeType = resolveMimeType(blob, kind, fileName);
   const totalChunks = Math.max(1, Math.ceil(fullBytes.length / RAW_CHUNK_BYTES));
 

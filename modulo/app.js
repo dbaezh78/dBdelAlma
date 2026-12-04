@@ -43,6 +43,43 @@
     },
   };
 
+  function normalizeHexColor(hex, fallback = '#f43f5e') {
+    if (typeof hex !== 'string') return fallback;
+    const clean = hex.trim();
+    if (/^#[0-9a-fA-F]{6}$/.test(clean)) return clean.toLowerCase();
+    return fallback;
+  }
+
+  function buildCustomAccent(hex) {
+    const safeHex = normalizeHexColor(hex, '#f43f5e');
+    const r = parseInt(safeHex.slice(1, 3), 16);
+    const g = parseInt(safeHex.slice(3, 5), 16);
+    const b = parseInt(safeHex.slice(5, 7), 16);
+
+    const mixWhite = (c, amt) => Math.min(255, Math.round(c + (255 - c) * amt));
+    const scaleDark = (c, amt) => Math.max(0, Math.round(c * amt));
+    const toHex = (c) => c.toString(16).padStart(2, '0');
+
+    const brightHex = `#${toHex(mixWhite(r, 0.58))}${toHex(mixWhite(g, 0.58))}${toHex(mixWhite(b, 0.58))}`;
+    const deepHex = `#${toHex(scaleDark(r, 0.52))}${toHex(scaleDark(g, 0.52))}${toHex(scaleDark(b, 0.52))}`;
+
+    return {
+      name: `Personalizado (${safeHex.toUpperCase()})`,
+      primary: safeHex,
+      bright: brightHex,
+      deep: deepHex,
+      glow: `rgba(${r}, ${g}, ${b}, 0.88)`,
+      soft: `rgba(${r}, ${g}, ${b}, 0.24)`,
+      border: `rgba(${r}, ${g}, ${b}, 0.62)`,
+    };
+  }
+
+  function parseDurationSec(val, fallback) {
+    const n = parseFloat(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(0, Math.min(20, n));
+  }
+
   const VISUALIZER_LABELS = window.DBVideoVisualizer.VISUALIZER_SHORT_MAP;
   const SCRIPT_FONTS = new Set(['Great Vibes', 'Dancing Script', 'Alex Brush', 'Pacifico']);
   const ATTR_STORAGE_KEY = 'dbdelalma_mp4_attributes_v1';
@@ -124,6 +161,7 @@
     wavePosY16x9: 10, // 0% (fondo) .. 100% (arriba) en 16:9
     wavePosY9x16: 30, // 0% (fondo) .. 100% (arriba) en 9:16 (por defecto sobre zona segura Shorts)
     accentKey: 'gold',
+    customAccentHex: '#f43f5e',
 
     songTitle: 'Mi Canción del Alma',
     titleFont: 'Montserrat',
@@ -133,6 +171,8 @@
     channelSubtitle: 'Canal Oficial',
     channelFont: 'Montserrat',
     channelSize: 100, // 60..160 (%)
+    badgePosX: 0, // -100..100 (%)
+    badgePosY: 0, // -100..100 (%)
 
     introEffect: 'fade', // 'fade' | 'zoom' | 'slide'
     introDuration: 2,
@@ -220,6 +260,13 @@
     qualitySelect: document.getElementById('qualitySelect'),
     safeZoneRow: document.getElementById('safeZoneRow'),
     showSafeZoneGuide: document.getElementById('showSafeZoneGuide'),
+    btnResetFormat: document.getElementById('btnResetFormat'),
+    btnResetAudioTrim: document.getElementById('btnResetAudioTrim'),
+    btnResetVisualizer: document.getElementById('btnResetVisualizer'),
+    btnResetBranding: document.getElementById('btnResetBranding'),
+    btnResetEffects: document.getElementById('btnResetEffects'),
+    btnResetCta: document.getElementById('btnResetCta'),
+    btnResetAttributes: document.getElementById('btnResetAttributes'),
 
     audioInput: document.getElementById('audioInput'),
     audioFileLabel: document.getElementById('audioFileLabel'),
@@ -255,6 +302,9 @@
     wavePosYFormatTag: document.getElementById('wavePosYFormatTag'),
     btnResetWavePosY: document.getElementById('btnResetWavePosY'),
     accentPicker: document.getElementById('accentPicker'),
+    customAccentSwatch: document.getElementById('customAccentSwatch'),
+    customAccentInput: document.getElementById('customAccentInput'),
+    customAccentHexLabel: document.getElementById('customAccentHexLabel'),
 
     songTitleInput: document.getElementById('songTitleInput'),
     titleFontPicker: document.getElementById('titleFontPicker'),
@@ -266,6 +316,10 @@
     channelFontPicker: document.getElementById('channelFontPicker'),
     channelSizeSlider: document.getElementById('channelSizeSlider'),
     channelSizeVal: document.getElementById('channelSizeVal'),
+    badgePosXSlider: document.getElementById('badgePosXSlider'),
+    badgePosXVal: document.getElementById('badgePosXVal'),
+    badgePosYSlider: document.getElementById('badgePosYSlider'),
+    badgePosYVal: document.getElementById('badgePosYVal'),
     logoInput: document.getElementById('logoInput'),
     logoFileLabel: document.getElementById('logoFileLabel'),
     btnClearLogo: document.getElementById('btnClearLogo'),
@@ -326,6 +380,24 @@
   // =========================================================================
   // UTILIDADES
   // =========================================================================
+  function getActiveAccent() {
+    if (state.accentKey === 'custom') {
+      return buildCustomAccent(state.customAccentHex);
+    }
+    return ACCENTS[state.accentKey] || ACCENTS.gold;
+  }
+
+  function syncAccentPickerUI() {
+    const hexUpper = normalizeHexColor(state.customAccentHex, '#f43f5e').toUpperCase();
+    if (els.customAccentInput) els.customAccentInput.value = hexUpper.toLowerCase();
+    if (els.customAccentHexLabel) els.customAccentHexLabel.textContent = hexUpper;
+    if (els.accentPicker) {
+      els.accentPicker.querySelectorAll('.accent-swatch').forEach((el) => {
+        el.classList.toggle('active', el.dataset.accent === state.accentKey);
+      });
+    }
+  }
+
   function formatTime(seconds) {
     const safe = Math.max(0, Number(seconds) || 0);
     const mins = Math.floor(safe / 60);
@@ -513,7 +585,7 @@
   }
 
   // =========================================================================
-  // MINI ONDA VISUAL PARA AYUDAR A RECORTAR Y UBICAR EL PLAYHEAD
+  // MINI ONDA VISUAL INTERACTIVA (RATÓN + TÁCTIL) PARA RECORTAR Y DESPLAZAR
   // =========================================================================
   function drawWaveformPreview() {
     if (!state.audioBuffer) return;
@@ -521,7 +593,7 @@
     const wCtx = wfCanvas.getContext('2d');
     const W = wfCanvas.width;
     const H = wfCanvas.height;
-    const accent = ACCENTS[state.accentKey] || ACCENTS.gold;
+    const accent = getActiveAccent();
 
     wCtx.clearRect(0, 0, W, H);
     wCtx.fillStyle = '#0c0b0a';
@@ -531,10 +603,15 @@
     const totalDur = state.audioBuffer.duration;
     const startRatio = state.trimStart / totalDur;
     const endRatio = state.trimEnd / totalDur;
+    const xStart = startRatio * W;
+    const xEnd = endRatio * W;
+    const selW = Math.max(4, xEnd - xStart);
 
-    // Resaltar zona seleccionada
+    // Resaltar zona seleccionada (azul/acento translúcido arrastrable)
+    wCtx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+    wCtx.fillRect(xStart, 0, selW, H);
     wCtx.fillStyle = accent.soft;
-    wCtx.fillRect(startRatio * W, 0, (endRatio - startRatio) * W, H);
+    wCtx.fillRect(xStart, 0, selW, H);
 
     const bars = 90;
     const step = Math.max(1, Math.floor(data.length / bars));
@@ -550,21 +627,155 @@
       const x = i * barW;
       const ratio = i / bars;
       const inRange = ratio >= startRatio && ratio <= endRatio;
-      const barH = Math.max(4, peak * (H - 10));
+      const barH = Math.max(4, peak * (H - 12));
       wCtx.fillStyle = inRange ? accent.primary : 'rgba(255,255,255,0.22)';
       wCtx.fillRect(x + 1, (H - barH) / 2, Math.max(1.5, barW - 2), barH);
     }
 
-    // Marcadores de inicio y fin
-    wCtx.fillStyle = accent.bright;
-    wCtx.fillRect(startRatio * W, 0, 2, H);
-    wCtx.fillRect(Math.min(W - 2, endRatio * W), 0, 2, H);
+    // Bordes superior e inferior finos de la selección
+    wCtx.fillStyle = 'rgba(125, 211, 252, 0.85)';
+    wCtx.fillRect(xStart, 0, selW, 2);
+    wCtx.fillRect(xStart, H - 2, selW, 2);
+
+    // Manijas táctiles izquierda y derecha para arrastrar inicio / fin
+    const drawTrimHandle = (hx) => {
+      const clampedX = Math.max(3, Math.min(W - 3, hx));
+      wCtx.fillStyle = '#38bdf8';
+      wCtx.fillRect(clampedX - 2, 0, 4, H);
+      // Grip central redondeado
+      wCtx.fillStyle = '#e0f2fe';
+      wCtx.beginPath();
+      if (wCtx.roundRect) {
+        wCtx.roundRect(clampedX - 4, H * 0.24, 8, H * 0.52, 4);
+      } else {
+        wCtx.rect(clampedX - 4, H * 0.24, 8, H * 0.52);
+      }
+      wCtx.fill();
+      wCtx.fillStyle = '#0284c7';
+      wCtx.fillRect(clampedX - 1, H * 0.36, 2, H * 0.28);
+    };
+    drawTrimHandle(xStart);
+    drawTrimHandle(xEnd);
 
     // Línea de posición actual (playhead)
     const playheadAbs = state.trimStart + state.previewOffsetSec;
     const playRatio = Math.max(0, Math.min(1, playheadAbs / totalDur));
     wCtx.fillStyle = '#ffffff';
-    wCtx.fillRect(playRatio * W, 0, 1.5, H);
+    wCtx.fillRect(playRatio * W, 0, 1.8, H);
+  }
+
+  function setupWaveformTouchAndMouseTrim() {
+    const wfCanvas = els.waveformCanvas;
+    if (!wfCanvas) return;
+
+    const MIN_CLIP_SEC = 1.0;
+    const HANDLE_HIT_PX = 16; // Amplio para dedo en pantalla táctil
+    let dragMode = null; // 'start' | 'end' | 'move'
+    let dragStartX = 0;
+    let initialStartSec = 0;
+    let initialEndSec = 0;
+
+    const getPointerMetrics = (e) => {
+      const rect = wfCanvas.getBoundingClientRect();
+      const px = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+      const ratio = rect.width > 0 ? px / rect.width : 0;
+      return { rect, px, ratio };
+    };
+
+    const hitTestMode = (px, width) => {
+      if (!state.audioBuffer || width <= 0) return null;
+      const total = state.audioBuffer.duration;
+      const startPx = (state.trimStart / total) * width;
+      const endPx = (state.trimEnd / total) * width;
+      const distStart = Math.abs(px - startPx);
+      const distEnd = Math.abs(px - endPx);
+
+      if (distStart <= HANDLE_HIT_PX && distStart <= distEnd) return 'start';
+      if (distEnd <= HANDLE_HIT_PX) return 'end';
+      if (px >= startPx && px <= endPx) return 'move';
+      return 'jumpMove';
+    };
+
+    wfCanvas.addEventListener('pointerdown', (e) => {
+      if (!state.audioBuffer || state.isExporting) return;
+      e.preventDefault();
+
+      const { rect, px, ratio } = getPointerMetrics(e);
+      const total = state.audioBuffer.duration;
+      const hit = hitTestMode(px, rect.width);
+      if (!hit) return;
+
+      if (hit === 'jumpMove') {
+        // Al tocar fuera de la ventana azul, centrar la ventana manteniendo su duración exacta
+        const span = Math.max(MIN_CLIP_SEC, state.trimEnd - state.trimStart);
+        let newStart = ratio * total - span * 0.5;
+        newStart = Math.max(0, Math.min(total - span, newStart));
+        state.trimStart = newStart;
+        state.trimEnd = Math.min(total, newStart + span);
+        state.previewOffsetSec = 0;
+        updateTrimUI();
+        dragMode = 'move';
+      } else {
+        dragMode = hit;
+      }
+
+      dragStartX = px;
+      initialStartSec = state.trimStart;
+      initialEndSec = state.trimEnd;
+      wfCanvas.classList.add('is-dragging');
+      try {
+        wfCanvas.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignorar si el navegador no soporta captura
+      }
+    });
+
+    wfCanvas.addEventListener('pointermove', (e) => {
+      if (!state.audioBuffer || state.isExporting) return;
+      const { rect, px } = getPointerMetrics(e);
+      const total = state.audioBuffer.duration;
+
+      if (!dragMode) {
+        const hover = hitTestMode(px, rect.width);
+        if (hover === 'start' || hover === 'end') wfCanvas.style.cursor = 'ew-resize';
+        else if (hover === 'move') wfCanvas.style.cursor = 'grab';
+        else wfCanvas.style.cursor = 'pointer';
+        return;
+      }
+
+      e.preventDefault();
+      const deltaSec = ((px - dragStartX) / Math.max(1, rect.width)) * total;
+
+      if (dragMode === 'move') {
+        // Mantener exactamente la misma duración (ej. Short de 60s) al desplazar la selección azul
+        const span = Math.max(MIN_CLIP_SEC, initialEndSec - initialStartSec);
+        const clampedStart = Math.max(0, Math.min(total - span, initialStartSec + deltaSec));
+        state.trimStart = clampedStart;
+        state.trimEnd = Math.min(total, clampedStart + span);
+        state.previewOffsetSec = 0;
+      } else if (dragMode === 'start') {
+        state.trimStart = Math.max(0, Math.min(initialEndSec - MIN_CLIP_SEC, initialStartSec + deltaSec));
+        state.previewOffsetSec = 0;
+      } else if (dragMode === 'end') {
+        state.trimEnd = Math.min(total, Math.max(initialStartSec + MIN_CLIP_SEC, initialEndSec + deltaSec));
+      }
+
+      updateTrimUI();
+    });
+
+    const endDrag = (e) => {
+      if (!dragMode) return;
+      dragMode = null;
+      wfCanvas.classList.remove('is-dragging');
+      try {
+        wfCanvas.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignorar
+      }
+    };
+
+    wfCanvas.addEventListener('pointerup', endDrag);
+    wfCanvas.addEventListener('pointercancel', endDrag);
   }
 
   // =========================================================================
@@ -716,7 +927,7 @@
     const W = els.canvas.width;
     const H = els.canvas.height;
     const isVertical = state.format === '9:16';
-    const accent = ACCENTS[state.accentKey] || ACCENTS.gold;
+    const accent = getActiveAccent();
     const barCount = isVertical
       ? window.DBVideoVisualizer.BAR_COUNT_9_16
       : window.DBVideoVisualizer.BAR_COUNT_16_9;
@@ -742,9 +953,9 @@
 
     if ((isActiveAudio || state.previewOffsetSec > 0) && totalDurSec > 0) {
       const introDur =
-        state.introEffect === 'none' ? 0 : Math.min(state.introDuration, totalDurSec * 0.45);
+        state.introEffect === 'none' ? 0 : Math.min(state.introDuration, totalDurSec * 0.5);
       const outroDur =
-        state.outroEffect === 'none' ? 0 : Math.min(state.outroDuration, totalDurSec * 0.45);
+        state.outroEffect === 'none' ? 0 : Math.min(state.outroDuration, totalDurSec * 0.5);
 
       if (introDur > 0 && elapsedSec < introDur && isActiveAudio) {
         const p = easeOutCubic(elapsedSec / introDur);
@@ -1081,14 +1292,35 @@
     const gapAfterCircle = Math.round(basePx * sizeScale * 0.55);
     const pillW = padInnerX * 2 + circleDiameter + gapAfterCircle + contentTextW;
 
-    const pillX = isVertical ? W - padX - pillW : vizX + vizWidth - pillW;
+    const defaultPillX = isVertical ? W - padX - pillW : vizX + vizWidth - pillW;
     // En 16:9 reservamos espacio limpio justo debajo de la insignia y encima de las ondas
     // para que el CTA animado baje sin tapar ni la insignia ni el visualizador
     const ctaClearance = !isVertical && state.ctaEnabled ? Math.round(pillH * 0.96) : 0;
     const desiredPillY = isVertical
       ? H * 0.065
       : vizBaselineY - vizMaxH - pillH - H * 0.025 - ctaClearance;
-    const pillY = isVertical ? desiredPillY : Math.max(H * 0.06, desiredPillY);
+    const defaultPillY = isVertical ? desiredPillY : Math.max(H * 0.06, desiredPillY);
+
+    // Posicionamiento cartesiano X/Y (-100%..100%) manteniendo 0%/0% en la posición base exacta
+    const minX = Math.round(W * 0.02);
+    const maxX = Math.max(minX, W - pillW - minX);
+    const posX = Math.max(-100, Math.min(100, Number(state.badgePosX) || 0));
+    const pillX =
+      posX === 0
+        ? defaultPillX
+        : posX < 0
+          ? defaultPillX + (posX / 100) * (defaultPillX - minX)
+          : defaultPillX + (posX / 100) * (maxX - defaultPillX);
+
+    const minY = Math.round(H * 0.02);
+    const maxY = Math.max(minY, H - pillH - minY);
+    const posY = Math.max(-100, Math.min(100, Number(state.badgePosY) || 0));
+    const pillY =
+      posY === 0
+        ? defaultPillY
+        : posY < 0
+          ? defaultPillY + (posY / 100) * (defaultPillY - minY)
+          : defaultPillY + (posY / 100) * (maxY - defaultPillY);
 
     return {
       channelFontStack,
@@ -1390,9 +1622,9 @@
     const gainNode = ac.createGain();
     const now = ac.currentTime;
     const introDur =
-      state.introEffect === 'none' ? 0 : Math.min(state.introDuration, totalDur * 0.4);
+      state.introEffect === 'none' ? 0 : Math.min(state.introDuration, totalDur * 0.5);
     const outroDur =
-      state.outroEffect === 'none' ? 0 : Math.min(state.outroDuration, totalDur * 0.4);
+      state.outroEffect === 'none' ? 0 : Math.min(state.outroDuration, totalDur * 0.5);
 
     // Calcular ganancia inicial respetando si estamos en medio del Intro o del Outro
     const initialGain =
@@ -1638,6 +1870,7 @@
       wavePosY16x9: state.wavePosY16x9,
       wavePosY9x16: state.wavePosY9x16,
       accentKey: state.accentKey,
+      customAccentHex: state.customAccentHex,
       songTitle: state.songTitle,
       titleFont: state.titleFont,
       titleSize: state.titleSize,
@@ -1645,6 +1878,8 @@
       channelSubtitle: state.channelSubtitle,
       channelFont: state.channelFont,
       channelSize: state.channelSize,
+      badgePosX: state.badgePosX,
+      badgePosY: state.badgePosY,
       introEffect: state.introEffect,
       introDuration: state.introDuration,
       outroEffect: state.outroEffect,
@@ -1951,7 +2186,8 @@
     state.waveScale = Number(s.waveScale) || 100;
     state.wavePosY16x9 = typeof s.wavePosY16x9 === 'number' ? Math.max(0, Math.min(100, s.wavePosY16x9)) : 10;
     state.wavePosY9x16 = typeof s.wavePosY9x16 === 'number' ? Math.max(0, Math.min(100, s.wavePosY9x16)) : 30;
-    state.accentKey = ACCENTS[s.accentKey] ? s.accentKey : 'gold';
+    state.accentKey = s.accentKey === 'custom' || ACCENTS[s.accentKey] ? s.accentKey : 'gold';
+    state.customAccentHex = normalizeHexColor(s.customAccentHex, '#f43f5e');
 
     state.songTitle = typeof s.songTitle === 'string' ? s.songTitle : 'Mi Canción del Alma';
     state.titleFont = typeof s.titleFont === 'string' && s.titleFont.trim() ? s.titleFont.trim() : 'Montserrat';
@@ -1962,11 +2198,13 @@
       typeof s.channelSubtitle === 'string' ? s.channelSubtitle : 'Canal Oficial';
     state.channelFont = typeof s.channelFont === 'string' && s.channelFont.trim() ? s.channelFont.trim() : 'Montserrat';
     state.channelSize = Number(s.channelSize) || 100;
+    state.badgePosX = typeof s.badgePosX === 'number' ? Math.max(-100, Math.min(100, s.badgePosX)) : 0;
+    state.badgePosY = typeof s.badgePosY === 'number' ? Math.max(-100, Math.min(100, s.badgePosY)) : 0;
 
     state.introEffect = s.introEffect || 'fade';
-    state.introDuration = Number(s.introDuration) || 2;
+    state.introDuration = parseDurationSec(s.introDuration, 2);
     state.outroEffect = s.outroEffect || 'fade';
-    state.outroDuration = Number(s.outroDuration) || 3;
+    state.outroDuration = parseDurationSec(s.outroDuration, 3);
 
     state.ctaEnabled = s.ctaEnabled !== false;
     state.ctaStyle = s.ctaStyle || 'classicCard';
@@ -1998,9 +2236,7 @@
     els.waveScaleSlider.value = String(state.waveScale);
     els.waveScaleVal.textContent = `${state.waveScale}%`;
 
-    els.accentPicker.querySelectorAll('.accent-swatch').forEach((b) => {
-      b.classList.toggle('active', b.dataset.accent === state.accentKey);
-    });
+    syncAccentPickerUI();
 
     els.songTitleInput.value = state.songTitle;
     if (titleFontPickerApi) titleFontPickerApi.setValue(state.titleFont);
@@ -2012,6 +2248,14 @@
     if (channelFontPickerApi) channelFontPickerApi.setValue(state.channelFont);
     els.channelSizeSlider.value = String(state.channelSize);
     els.channelSizeVal.textContent = `${state.channelSize}%`;
+    if (els.badgePosXSlider) {
+      els.badgePosXSlider.value = String(state.badgePosX);
+      els.badgePosXVal.textContent = `${state.badgePosX}%`;
+    }
+    if (els.badgePosYSlider) {
+      els.badgePosYSlider.value = String(state.badgePosY);
+      els.badgePosYVal.textContent = `${state.badgePosY}%`;
+    }
 
     els.introEffect.value = state.introEffect;
     els.introDuration.value = String(state.introDuration);
@@ -2843,9 +3087,9 @@
 
       const startAt = exportAudioCtx.currentTime + 0.05;
       const introDur =
-        state.introEffect === 'none' ? 0 : Math.min(state.introDuration, duration * 0.4);
+        state.introEffect === 'none' ? 0 : Math.min(state.introDuration, duration * 0.5);
       const outroDur =
-        state.outroEffect === 'none' ? 0 : Math.min(state.outroDuration, duration * 0.4);
+        state.outroEffect === 'none' ? 0 : Math.min(state.outroDuration, duration * 0.5);
 
       if (introDur > 0) {
         gainNode.gain.setValueAtTime(0.001, startAt);
@@ -3170,7 +3414,10 @@
       els.bgZoomVal.textContent = '100%';
     });
 
-    // Visualizador (40 estilos con buscador rápido por nombre + flechas ◀ ▶)
+    // Onda interactiva (arrastre táctil y con ratón en recorte)
+    setupWaveformTouchAndMouseTrim();
+
+    // Visualizador (50 estilos con buscador rápido por nombre + flechas ◀ ▶)
     visualizerPickerApi = createSearchableVisualizerPicker({
       container: els.visualizerStylePicker,
       catalog: window.DBVideoVisualizer.VISUALIZER_CATALOG,
@@ -3209,12 +3456,21 @@
     els.accentPicker.querySelectorAll('.accent-swatch').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.accentKey = btn.dataset.accent;
-        els.accentPicker.querySelectorAll('.accent-swatch').forEach((b) => {
-          b.classList.toggle('active', b === btn);
-        });
+        syncAccentPickerUI();
         if (state.audioBuffer) drawWaveformPreview();
       });
     });
+
+    if (els.customAccentInput) {
+      const applyCustomColor = () => {
+        state.customAccentHex = normalizeHexColor(els.customAccentInput.value, '#f43f5e');
+        state.accentKey = 'custom';
+        syncAccentPickerUI();
+        if (state.audioBuffer) drawWaveformPreview();
+      };
+      els.customAccentInput.addEventListener('input', applyCustomColor);
+      els.customAccentInput.addEventListener('change', applyCustomColor);
+    }
 
     // Tipografía y textos (Selector estilo Word: Google Fonts + Fuentes instaladas en PC, sin toUpperCase!)
     titleFontPickerApi = window.DBFontPicker.createWordFontPicker({
@@ -3262,6 +3518,20 @@
       els.channelSizeVal.textContent = `${state.channelSize}%`;
     });
 
+    if (els.badgePosXSlider) {
+      els.badgePosXSlider.addEventListener('input', () => {
+        state.badgePosX = Number(els.badgePosXSlider.value) || 0;
+        els.badgePosXVal.textContent = `${state.badgePosX}%`;
+      });
+    }
+
+    if (els.badgePosYSlider) {
+      els.badgePosYSlider.addEventListener('input', () => {
+        state.badgePosY = Number(els.badgePosYSlider.value) || 0;
+        els.badgePosYVal.textContent = `${state.badgePosY}%`;
+      });
+    }
+
     els.logoInput.addEventListener('change', async (e) => {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
@@ -3288,21 +3558,136 @@
       els.btnClearLogo.classList.add('hidden');
     });
 
-    // Efectos Intro / Outro
+    // Efectos Intro / Outro (0s hasta 20s + opción Ninguno)
     els.introEffect.addEventListener('change', () => {
       state.introEffect = els.introEffect.value;
       syncEffectDurationAvailability();
     });
     els.introDuration.addEventListener('change', () => {
-      state.introDuration = Number(els.introDuration.value) || 2;
+      state.introDuration = parseDurationSec(els.introDuration.value, 2);
     });
     els.outroEffect.addEventListener('change', () => {
       state.outroEffect = els.outroEffect.value;
       syncEffectDurationAvailability();
     });
     els.outroDuration.addEventListener('change', () => {
-      state.outroDuration = Number(els.outroDuration.value) || 3;
+      state.outroDuration = parseDurationSec(els.outroDuration.value, 3);
     });
+
+    // =====================================================================
+    // BOTONES "RESTABLECER" INDIVIDUALES EN CADA SECCIÓN
+    // =====================================================================
+    if (els.btnResetFormat) {
+      els.btnResetFormat.addEventListener('click', () => {
+        state.format = '16:9';
+        state.quality = '1080';
+        state.showSafeZoneGuide = true;
+        els.btnFormat16x9.classList.add('active');
+        els.btnFormat9x16.classList.remove('active');
+        els.qualitySelect.value = '1080';
+        els.showSafeZoneGuide.checked = true;
+        updateCanvasResolutionAndUI();
+      });
+    }
+
+    if (els.btnResetAudioTrim) {
+      els.btnResetAudioTrim.addEventListener('click', () => {
+        if (!state.audioBuffer) return;
+        state.trimStart = 0;
+        state.trimEnd = state.audioBuffer.duration;
+        state.previewOffsetSec = 0;
+        updateTrimUI();
+      });
+    }
+
+    if (els.btnResetVisualizer) {
+      els.btnResetVisualizer.addEventListener('click', () => {
+        state.visualizerStyle = 'classic';
+        state.waveScale = 100;
+        state.wavePosY16x9 = 10;
+        state.wavePosY9x16 = 30;
+        state.accentKey = 'gold';
+        state.customAccentHex = '#f43f5e';
+        if (visualizerPickerApi) visualizerPickerApi.setValue('classic');
+        els.waveScaleSlider.value = '100';
+        els.waveScaleVal.textContent = '100%';
+        updateCanvasResolutionAndUI();
+        syncAccentPickerUI();
+        if (state.audioBuffer) drawWaveformPreview();
+      });
+    }
+
+    if (els.btnResetBranding) {
+      els.btnResetBranding.addEventListener('click', () => {
+        state.titleFont = 'Montserrat';
+        state.titleSize = 100;
+        state.channelName = 'dB del Alma';
+        state.channelSubtitle = 'Canal Oficial';
+        state.channelFont = 'Montserrat';
+        state.channelSize = 100;
+        state.badgePosX = 0;
+        state.badgePosY = 0;
+        if (titleFontPickerApi) titleFontPickerApi.setValue('Montserrat');
+        els.titleSizeSlider.value = '100';
+        els.titleSizeVal.textContent = '100%';
+        els.channelNameInput.value = 'dB del Alma';
+        els.channelSubtitleInput.value = 'Canal Oficial';
+        if (channelFontPickerApi) channelFontPickerApi.setValue('Montserrat');
+        els.channelSizeSlider.value = '100';
+        els.channelSizeVal.textContent = '100%';
+        if (els.badgePosXSlider) {
+          els.badgePosXSlider.value = '0';
+          els.badgePosXVal.textContent = '0%';
+        }
+        if (els.badgePosYSlider) {
+          els.badgePosYSlider.value = '0';
+          els.badgePosYVal.textContent = '0%';
+        }
+      });
+    }
+
+    if (els.btnResetEffects) {
+      els.btnResetEffects.addEventListener('click', () => {
+        state.introEffect = 'fade';
+        state.introDuration = 2;
+        state.outroEffect = 'fade';
+        state.outroDuration = 3;
+        els.introEffect.value = 'fade';
+        els.introDuration.value = '2';
+        els.outroEffect.value = 'fade';
+        els.outroDuration.value = '3';
+        syncEffectDurationAvailability();
+      });
+    }
+
+    if (els.btnResetCta) {
+      els.btnResetCta.addEventListener('click', () => {
+        state.ctaEnabled = true;
+        state.ctaStyle = 'classicCard';
+        state.ctaLang = 'es';
+        els.ctaEnabledToggle.checked = true;
+        els.ctaStyleSelect.value = 'classicCard';
+        els.ctaLangSelect.value = 'es';
+      });
+    }
+
+    if (els.btnResetAttributes) {
+      els.btnResetAttributes.addEventListener('click', () => {
+        state.attrTitleCustom = false;
+        state.attrTitle = state.songTitle;
+        state.attrArtist = DEFAULT_ATTRIBUTES.artist;
+        state.attrWriters = DEFAULT_ATTRIBUTES.writers;
+        state.attrAlbum = DEFAULT_ATTRIBUTES.album;
+        state.attrComment = DEFAULT_ATTRIBUTES.comment;
+        syncAttributesInputsFromState();
+        saveStoredAttributes({
+          artist: state.attrArtist,
+          writers: state.attrWriters,
+          album: state.attrAlbum,
+          comment: state.attrComment,
+        });
+      });
+    }
 
     // Call-to-Action animado (Like y Suscribirse)
     els.ctaEnabledToggle.addEventListener('change', () => {
@@ -3466,7 +3851,7 @@
     dropdown.className = 'wfp-dropdown hidden';
     dropdown.innerHTML = `
       <div class="wfp-search-wrap">
-        <input type="text" class="wfp-search-input" placeholder="🔍 Buscar entre 40 estilos (ej: Neón, Guitarra, Piano, 3D, Láser)..." />
+        <input type="text" class="wfp-search-input" placeholder="🔍 Buscar entre 50 estilos (ej: Neón, Pentagrama, LED, Espejo, Cápsulas)..." />
       </div>
       <div class="wfp-list"></div>
     `;
@@ -3576,6 +3961,7 @@
   // =========================================================================
   updateEncoderBadge();
   updateCanvasResolutionAndUI();
+  syncAccentPickerUI();
   syncAttributesInputsFromState();
   bindEvents();
   syncEffectDurationAvailability();

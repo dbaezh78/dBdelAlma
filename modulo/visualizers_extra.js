@@ -22,6 +22,16 @@
     { id: 'rhythmComets', label: '38. Estrellas Fugaces / Cometas Rítmicos', short: 'Cometas Rítmicos' },
     { id: 'lowPolyMesh', label: '39. Red Geométrica / Malla Poligonal (Low Poly)', short: 'Malla Low Poly' },
     { id: 'mirrorCrystalWave', label: '40. Doble Onda de Cristal Espejada (Ultra Limpia)', short: 'Cristal Espejado' },
+    { id: 'smoothSineThread', label: '41. Hilo Continuo Sinusoidal (Onda Fluida)', short: 'Hilo Sinusoidal' },
+    { id: 'dotMatrixLed', label: '42. Matriz de Puntos LED (Dot Matrix Equalizer)', short: 'Matriz Puntos LED' },
+    { id: 'retroLedSegments', label: '43. Barras Segmentadas con Pico Flotante (Retro LED)', short: 'Retro LED Pico' },
+    { id: 'translucentTrailCols', label: '44. Columnas con Estela Translúcida (Sombra Superior)', short: 'Columnas Estela' },
+    { id: 'dualDepthSlimBars', label: '45. Barras Finas con Doble Profundidad (Superpuestas)', short: 'Doble Profundidad' },
+    { id: 'pixelStepBlocks', label: '46. Bloques Urbanos / Escalón Digital (Pixel EQ)', short: 'Bloques Pixel EQ' },
+    { id: 'hollowBicolorPills', label: '47. Cápsulas Huecas Bicolor (Píldoras con Contorno)', short: 'Cápsulas Huecas' },
+    { id: 'reflectivePeakMirror', label: '48. Ecualizador Espejo con Picos Flotantes', short: 'Espejo Picos' },
+    { id: 'symmetricCenterCapsules', label: '49. Barras Cápsula Simétricas (Centrada Minimalista)', short: 'Cápsula Simétrica' },
+    { id: 'musicalStaffWave', label: '50. Pentagrama Musical Ondulante (Notas Reactivas)', short: 'Pentagrama Notas' },
   ];
 
   EXTRA_CATALOG.forEach((item) => {
@@ -1069,6 +1079,603 @@
       ctx.lineTo(vizX + vizWidth, axisY);
       ctx.stroke();
       ctx.restore();
+    },
+
+    // ---------------------------------------------------------------------
+    // ESTILO 41: Hilo Continuo Sinusoidal (Onda Fluida — 100% Transparente)
+    // ---------------------------------------------------------------------
+    smoothSineThread(ctx, opts) {
+      const { W, vizX, vizWidth, vizBaselineY, vizMaxH, accent, energy, timeSec } = opts;
+      const midY = vizBaselineY - vizMaxH * 0.48;
+      const maxAmp = vizMaxH * 0.46;
+      const strokeScale = W / 1920 + 0.35;
+      const samples = 56;
+      const pts = [];
+
+      for (let i = 0; i <= samples; i++) {
+        const t = i / samples;
+        const x = vizX + t * vizWidth;
+        // Ventana de Hanning elevada: completamente plana en los extremos y suave en el centro
+        const env = Math.pow(Math.sin(t * Math.PI), 2.15);
+        const bIdx = Math.min(this.smoothedBars.length - 1, Math.floor(t * this.smoothedBars.length));
+        const wIdx = Math.min(this.smoothedWave.length - 1, Math.floor(t * this.smoothedWave.length));
+        const barVal = this.smoothedBars[bIdx] || 0;
+        const waveVal = this.smoothedWave[wIdx] || 0;
+        const harmonic =
+          Math.sin(t * Math.PI * 6 - timeSec * 3.4) * (0.32 + barVal * 0.68) +
+          Math.sin(t * Math.PI * 11 + timeSec * 2.1) * (0.14 + energy.midEnergy * 0.28) +
+          waveVal * 0.35;
+        const y = midY + harmonic * env * maxAmp * (0.78 + energy.bassEnergy * 0.35);
+        pts.push({ x, y });
+      }
+
+      const traceSmoothSpline = () => {
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length - 1; i++) {
+          const xc = (pts[i].x + pts[i + 1].x) * 0.5;
+          const yc = (pts[i].y + pts[i + 1].y) * 0.5;
+          ctx.quadraticCurveTo(pts[i].x, pts[i].y, xc, yc);
+        }
+        const last = pts[pts.length - 1];
+        ctx.lineTo(last.x, last.y);
+      };
+
+      // Halo suave en el color de acento
+      ctx.save();
+      ctx.strokeStyle = accent.primary;
+      ctx.lineWidth = 7.2 * strokeScale;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.globalAlpha *= 0.34;
+      ctx.shadowColor = accent.glow;
+      ctx.shadowBlur = 22 * strokeScale;
+      traceSmoothSpline();
+      ctx.stroke();
+      ctx.restore();
+
+      // Hilo continuo nítido principal
+      ctx.save();
+      const grad = ctx.createLinearGradient(vizX, midY, vizX + vizWidth, midY);
+      grad.addColorStop(0, accent.primary);
+      grad.addColorStop(0.5, accent.bright);
+      grad.addColorStop(1, accent.primary);
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 3.0 * strokeScale;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.shadowColor = accent.glow;
+      ctx.shadowBlur = 12 * strokeScale;
+      traceSmoothSpline();
+      ctx.stroke();
+      ctx.restore();
+    },
+
+    // ---------------------------------------------------------------------
+    // ESTILO 42: Matriz de Puntos LED (Dot Matrix Equalizer — 100% Transparente)
+    // ---------------------------------------------------------------------
+    dotMatrixLed(ctx, opts) {
+      const { vizX, vizWidth, vizBaselineY, vizMaxH, accent } = opts;
+      const barCount = Math.min(48, this.smoothedBars.length);
+      const colSlot = vizWidth / barCount;
+      const dotR = Math.max(2.4, Math.min(colSlot * 0.32, vizMaxH * 0.032));
+      const rowStep = dotR * 2.7;
+      const maxRows = Math.max(6, Math.floor(vizMaxH / rowStep));
+
+      ctx.save();
+      for (let i = 0; i < barCount; i++) {
+        const srcIdx = Math.floor((i / barCount) * this.smoothedBars.length);
+        const val = this.smoothedBars[srcIdx] || 0;
+        const activeRows = Math.max(1, Math.round(val * maxRows));
+        const cx = vizX + i * colSlot + colSlot * 0.5;
+
+        for (let r = 0; r < activeRows; r++) {
+          const rowRatio = r / Math.max(1, activeRows - 1);
+          const cy = vizBaselineY - dotR - r * rowStep;
+          ctx.save();
+          ctx.fillStyle = rowRatio > 0.78 ? accent.bright : accent.primary;
+          // Degradado suave de opacidad hacia los puntos superiores
+          ctx.globalAlpha *= 0.96 - rowRatio * 0.44;
+          if (rowRatio > 0.72) {
+            ctx.shadowColor = accent.glow;
+            ctx.shadowBlur = 8;
+          }
+          ctx.beginPath();
+          ctx.arc(cx, cy, dotR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+      ctx.restore();
+    },
+
+    // ---------------------------------------------------------------------
+    // ESTILO 43: Barras Segmentadas con Pico Flotante (Retro LED Segments)
+    // ---------------------------------------------------------------------
+    retroLedSegments(ctx, opts) {
+      const { vizX, vizWidth, vizBaselineY, vizMaxH, accent } = opts;
+      const barCount = Math.min(44, this.smoothedBars.length);
+      const slot = vizWidth / barCount;
+      const barW = Math.max(4, slot * 0.68);
+      const segH = Math.max(3, Math.round(vizMaxH * 0.038));
+      const segGap = Math.max(2.5, Math.round(segH * 0.62));
+      const segStep = segH + segGap;
+      const maxSegs = Math.max(6, Math.floor(vizMaxH / segStep));
+
+      ctx.save();
+      for (let i = 0; i < barCount; i++) {
+        const srcIdx = Math.floor((i / barCount) * this.smoothedBars.length);
+        const val = this.smoothedBars[srcIdx] || 0;
+        const peakVal = Math.max(val, this.peakCaps[srcIdx] || 0);
+        const activeSegs = Math.max(1, Math.round(val * maxSegs));
+        const x = vizX + i * slot + (slot - barW) * 0.5;
+
+        for (let s = 0; s < activeSegs; s++) {
+          const y = vizBaselineY - (s + 1) * segStep + segGap;
+          const ratio = s / Math.max(1, maxSegs - 1);
+          ctx.fillStyle = ratio > 0.78 ? accent.bright : ratio > 0.35 ? accent.primary : accent.deep;
+          ctx.fillRect(x, y, barW, segH);
+        }
+
+        // Línea fina superior flotante (Peak Hold con caída suave por gravedad)
+        const peakY = Math.max(
+          vizBaselineY - vizMaxH,
+          vizBaselineY - Math.max(segStep, peakVal * vizMaxH)
+        );
+        ctx.save();
+        ctx.fillStyle = accent.bright;
+        ctx.shadowColor = accent.glow;
+        ctx.shadowBlur = 10;
+        ctx.fillRect(x, peakY, barW, Math.max(2.2, segH * 0.55));
+        ctx.restore();
+      }
+      ctx.restore();
+    },
+
+    // ---------------------------------------------------------------------
+    // ESTILO 44: Columnas con Estela Translúcida (Barras con Sombra Superior)
+    // ---------------------------------------------------------------------
+    translucentTrailCols(ctx, opts) {
+      const { vizX, vizWidth, vizBaselineY, vizMaxH, accent } = opts;
+      const barCount = Math.min(36, this.smoothedBars.length);
+      const slot = vizWidth / barCount;
+      const barW = Math.max(6, slot * 0.72);
+
+      ctx.save();
+      for (let i = 0; i < barCount; i++) {
+        const srcIdx = Math.floor((i / barCount) * this.smoothedBars.length);
+        const val = this.smoothedBars[srcIdx] || 0;
+        const peakVal = Math.max(val, this.peakCaps[srcIdx] || 0);
+        const x = vizX + i * slot + (slot - barW) * 0.5;
+        const mainH = Math.max(5, val * vizMaxH * 0.88);
+        const peakH = Math.max(mainH + 8, peakVal * vizMaxH);
+
+        // Estela translúcida hacia arriba hasta el nivel máximo reciente
+        const trailGrad = ctx.createLinearGradient(0, vizBaselineY - peakH, 0, vizBaselineY - mainH);
+        trailGrad.addColorStop(0, accent.soft);
+        trailGrad.addColorStop(1, accent.primary);
+        ctx.save();
+        ctx.globalAlpha *= 0.34;
+        ctx.fillStyle = trailGrad;
+        ctx.fillRect(x, vizBaselineY - peakH, barW, peakH - mainH);
+        ctx.restore();
+
+        // Barra principal limpia y sólida
+        const mainGrad = ctx.createLinearGradient(0, vizBaselineY - mainH, 0, vizBaselineY);
+        mainGrad.addColorStop(0, accent.bright);
+        mainGrad.addColorStop(0.55, accent.primary);
+        mainGrad.addColorStop(1, accent.deep);
+        ctx.fillStyle = mainGrad;
+        ctx.fillRect(x, vizBaselineY - mainH, barW, mainH);
+
+        // Borde luminoso en la cima de la estela
+        ctx.save();
+        ctx.globalAlpha *= 0.7;
+        ctx.fillStyle = accent.bright;
+        ctx.fillRect(x, vizBaselineY - peakH, barW, 2);
+        ctx.restore();
+      }
+      ctx.restore();
+    },
+
+    // ---------------------------------------------------------------------
+    // ESTILO 45: Barras Finas con Doble Profundidad (Frecuencias Superpuestas)
+    // ---------------------------------------------------------------------
+    dualDepthSlimBars(ctx, opts) {
+      const { vizX, vizWidth, vizBaselineY, vizMaxH, accent } = opts;
+      const barCount = this.smoothedBars.length;
+      const slot = vizWidth / barCount;
+      const barW = Math.max(2.4, slot * 0.34);
+      const shiftX = slot * 0.42;
+
+      // Capa trasera translúcida desplazada (efecto eco / profundidad)
+      ctx.save();
+      ctx.globalAlpha *= 0.34;
+      ctx.fillStyle = accent.primary;
+      for (let i = 0; i < barCount; i++) {
+        const backIdx = Math.min(barCount - 1, Math.max(0, i - 1));
+        const val = Math.max(this.smoothedBars[backIdx] || 0, (this.peakCaps[backIdx] || 0) * 0.92);
+        const h = Math.max(6, val * vizMaxH * 0.94);
+        const x = vizX + i * slot + shiftX;
+        const r = barW * 0.5;
+        ctx.beginPath();
+        if (ctx.roundRect) {
+          ctx.roundRect(x, vizBaselineY - h, barW, h, [r, r, 0, 0]);
+        } else {
+          ctx.rect(x, vizBaselineY - h, barW, h);
+        }
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Capa delantera nítida con puntas redondeadas
+      ctx.save();
+      for (let i = 0; i < barCount; i++) {
+        const val = this.smoothedBars[i] || 0;
+        const h = Math.max(5, val * vizMaxH);
+        const x = vizX + i * slot + (slot - barW) * 0.35;
+        const r = barW * 0.5;
+        const grad = ctx.createLinearGradient(0, vizBaselineY - h, 0, vizBaselineY);
+        grad.addColorStop(0, accent.bright);
+        grad.addColorStop(0.6, accent.primary);
+        grad.addColorStop(1, accent.deep);
+        ctx.fillStyle = grad;
+        ctx.shadowColor = accent.glow;
+        ctx.shadowBlur = 7;
+        ctx.beginPath();
+        if (ctx.roundRect) {
+          ctx.roundRect(x, vizBaselineY - h, barW, h, [r, r, 0, 0]);
+        } else {
+          ctx.rect(x, vizBaselineY - h, barW, h);
+        }
+        ctx.fill();
+      }
+
+      // Línea base limpia
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = accent.border;
+      ctx.fillRect(vizX, vizBaselineY - 1, vizWidth, 1.8);
+      ctx.restore();
+    },
+
+    // ---------------------------------------------------------------------
+    // ESTILO 46: Bloques Urbanos / Escalón Digital (Pixel Equalizer)
+    // ---------------------------------------------------------------------
+    pixelStepBlocks(ctx, opts) {
+      const { vizX, vizWidth, vizBaselineY, vizMaxH, accent } = opts;
+      const bands = 24;
+      const slot = vizWidth / bands;
+      const barW = Math.max(8, slot * 0.82);
+      const quantSteps = 10;
+
+      ctx.save();
+      for (let i = 0; i < bands; i++) {
+        const srcIdx = Math.floor((i / bands) * this.smoothedBars.length);
+        const raw = this.smoothedBars[srcIdx] || 0;
+        // Cuantización en escalones digitales bien marcados
+        const stepped = Math.max(1, Math.round(raw * quantSteps)) / quantSteps;
+        const h = Math.max(8, stepped * vizMaxH);
+        const x = vizX + i * slot + (slot - barW) * 0.5;
+
+        const grad = ctx.createLinearGradient(0, vizBaselineY - h, 0, vizBaselineY);
+        grad.addColorStop(0, accent.bright);
+        grad.addColorStop(0.28, accent.primary);
+        grad.addColorStop(1, accent.deep);
+
+        ctx.fillStyle = grad;
+        ctx.fillRect(x, vizBaselineY - h, barW, h);
+
+        // Borde superior nítido estilo bloque urbano
+        ctx.fillStyle = accent.bright;
+        ctx.fillRect(x, vizBaselineY - h, barW, 3);
+      }
+
+      // Línea base horizontal sólida
+      ctx.fillStyle = accent.primary;
+      ctx.fillRect(vizX, vizBaselineY - 1, vizWidth, 2.5);
+      ctx.restore();
+    },
+
+    // ---------------------------------------------------------------------
+    // ESTILO 47: Cápsulas Huecas Bicolor (Píldoras con Contorno Transparente)
+    // ---------------------------------------------------------------------
+    hollowBicolorPills(ctx, opts) {
+      const { W, vizX, vizWidth, vizBaselineY, vizMaxH, accent } = opts;
+      const count = Math.min(34, this.smoothedBars.length);
+      const slot = vizWidth / count;
+      const pillW = Math.max(7, slot * 0.56);
+      const midY = vizBaselineY - vizMaxH * 0.5;
+      const strokeScale = W / 1920 + 0.35;
+
+      ctx.save();
+      for (let i = 0; i < count; i++) {
+        const srcIdx = Math.floor((i / count) * this.smoothedBars.length);
+        const val = this.smoothedBars[srcIdx] || 0;
+        const h = Math.max(pillW + 4, val * vizMaxH * 0.96);
+        const x = vizX + i * slot + (slot - pillW) * 0.5;
+        const y = midY - h * 0.5;
+        const radius = pillW * 0.5;
+        const isAlt = i % 2 === 1;
+
+        ctx.save();
+        // Interior 100% transparente: solo contorno grueso alternando color principal y variante aclarada
+        ctx.strokeStyle = isAlt ? accent.bright : accent.primary;
+        ctx.lineWidth = Math.max(2.2, 2.8 * strokeScale);
+        ctx.shadowColor = accent.glow;
+        ctx.shadowBlur = (isAlt ? 12 : 8) * strokeScale;
+        ctx.beginPath();
+        if (ctx.roundRect) {
+          ctx.roundRect(x, y, pillW, h, radius);
+        } else {
+          ctx.rect(x, y, pillW, h);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    },
+
+    // ---------------------------------------------------------------------
+    // ESTILO 48: Ecualizador Espejo con Picos Flotantes (Reflective Peak Bars)
+    // ---------------------------------------------------------------------
+    reflectivePeakMirror(ctx, opts) {
+      const { vizX, vizWidth, vizBaselineY, vizMaxH, accent } = opts;
+      const barCount = Math.min(52, this.smoothedBars.length);
+      const slot = vizWidth / barCount;
+      const barW = Math.max(4, slot * 0.64);
+      const axisY = vizBaselineY - vizMaxH * 0.36;
+      const topMaxH = vizMaxH * 0.64;
+      const mirrorMaxH = vizMaxH * 0.34;
+      const radius = Math.min(barW * 0.5, 7);
+
+      ctx.save();
+      for (let i = 0; i < barCount; i++) {
+        const srcIdx = Math.floor((i / barCount) * this.smoothedBars.length);
+        const val = this.smoothedBars[srcIdx] || 0;
+        const peakVal = Math.max(val, this.peakCaps[srcIdx] || 0);
+        const x = vizX + i * slot + (slot - barW) * 0.5;
+        const topH = Math.max(4, val * topMaxH);
+        const refH = Math.max(3, val * mirrorMaxH);
+
+        // Barra superior con degradado y esquinas redondeadas
+        const topGrad = ctx.createLinearGradient(0, axisY - topH, 0, axisY);
+        topGrad.addColorStop(0, accent.bright);
+        topGrad.addColorStop(0.55, accent.primary);
+        topGrad.addColorStop(1, accent.deep);
+        ctx.fillStyle = topGrad;
+        ctx.beginPath();
+        if (ctx.roundRect) {
+          ctx.roundRect(x, axisY - topH, barW, topH, [radius, radius, 0, 0]);
+        } else {
+          ctx.rect(x, axisY - topH, barW, topH);
+        }
+        ctx.fill();
+
+        // Pico flotante superior (Peak Hold)
+        const peakY = axisY - Math.max(topH + 5, peakVal * topMaxH);
+        ctx.save();
+        ctx.fillStyle = accent.bright;
+        ctx.shadowColor = accent.glow;
+        ctx.shadowBlur = 9;
+        ctx.fillRect(x, peakY, barW, 2.8);
+        ctx.restore();
+
+        // Reflejo espejo invertido semitransparente que se desvanece hacia abajo
+        const refGrad = ctx.createLinearGradient(0, axisY + 2, 0, axisY + 2 + refH);
+        refGrad.addColorStop(0, accent.primary);
+        refGrad.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.save();
+        ctx.globalAlpha *= 0.36;
+        ctx.fillStyle = refGrad;
+        ctx.beginPath();
+        if (ctx.roundRect) {
+          ctx.roundRect(x, axisY + 2, barW, refH, [0, 0, radius, radius]);
+        } else {
+          ctx.rect(x, axisY + 2, barW, refH);
+        }
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Línea horizontal central sutil
+      ctx.fillStyle = accent.border;
+      ctx.fillRect(vizX, axisY, vizWidth, 1.5);
+      ctx.restore();
+    },
+
+    // ---------------------------------------------------------------------
+    // ESTILO 49: Barras Cápsula Simétricas (Onda Centrada Minimalista)
+    // ---------------------------------------------------------------------
+    symmetricCenterCapsules(ctx, opts) {
+      const { vizX, vizWidth, vizBaselineY, vizMaxH, accent } = opts;
+      const barCount = Math.min(48, this.smoothedBars.length);
+      const slot = vizWidth / barCount;
+      const lineW = Math.max(4.5, slot * 0.46);
+      const midY = vizBaselineY - vizMaxH * 0.5;
+      const halfMax = vizMaxH * 0.47;
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (let i = 0; i < barCount; i++) {
+        const srcIdx = Math.floor((i / barCount) * this.smoothedBars.length);
+        const val = this.smoothedBars[srcIdx] || 0;
+        const halfH = Math.max(lineW * 0.4, val * halfMax);
+        const cx = vizX + i * slot + slot * 0.5;
+
+        const grad = ctx.createLinearGradient(0, midY - halfH, 0, midY + halfH);
+        grad.addColorStop(0, accent.bright);
+        grad.addColorStop(0.5, accent.primary);
+        grad.addColorStop(1, accent.bright);
+
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = lineW;
+        ctx.shadowColor = accent.glow;
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.moveTo(cx, midY - halfH);
+        ctx.lineTo(cx, midY + halfH);
+        ctx.stroke();
+      }
+      ctx.restore();
+    },
+
+    // ---------------------------------------------------------------------
+    // ESTILO 50: Pentagrama Musical Ondulante (Notas Reactivas — Transparente)
+    // ---------------------------------------------------------------------
+    musicalStaffWave(ctx, opts) {
+      const { W, vizX, vizWidth, vizBaselineY, vizMaxH, accent, energy, timeSec } = opts;
+      const midY = vizBaselineY - vizMaxH * 0.5;
+      const strokeScale = W / 1920 + 0.35;
+      const staffSpacing = Math.max(7, vizMaxH * 0.085);
+      const waveAmp = vizMaxH * (0.15 + energy.bassEnergy * 0.24 + energy.midEnergy * 0.1);
+      const samples = 64;
+
+      const staffCenterY = (normX) => {
+        const env = 0.38 + 0.62 * Math.sin(normX * Math.PI);
+        return (
+          midY +
+          Math.sin(normX * Math.PI * 2.8 - timeSec * 2.4) * waveAmp * env +
+          Math.cos(normX * Math.PI * 5.2 + timeSec * 1.6) * waveAmp * 0.24 * env
+        );
+      };
+
+      // 1) Las 5 líneas paralelas del pentagrama ondulante
+      ctx.save();
+      for (let line = -2; line <= 2; line++) {
+        ctx.beginPath();
+        for (let i = 0; i <= samples; i++) {
+          const t = i / samples;
+          const x = vizX + t * vizWidth;
+          const y = staffCenterY(t) + line * staffSpacing;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = line === 0 ? accent.bright : accent.primary;
+        ctx.globalAlpha = line === 0 ? 0.85 : 0.58;
+        ctx.lineWidth = (line === 0 ? 1.8 : 1.35) * strokeScale;
+        ctx.shadowColor = accent.glow;
+        ctx.shadowBlur = 8 * strokeScale;
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 2) Clave de Sol reactiva al inicio izquierdo del pentagrama
+      const clefX = vizX + Math.max(24, vizWidth * 0.045);
+      const clefY = staffCenterY(0.045);
+      const clefPulse = 1 + energy.bassEnergy * 0.16;
+      ctx.save();
+      ctx.translate(clefX, clefY);
+      ctx.scale(clefPulse, clefPulse);
+      ctx.fillStyle = accent.bright;
+      ctx.shadowColor = accent.glow;
+      ctx.shadowBlur = 14 * strokeScale;
+      ctx.font = `700 ${Math.round(staffSpacing * 6.4)}px "Playfair Display", Georgia, serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('𝄞', 0, staffSpacing * 0.35);
+      ctx.restore();
+
+      // 3) Notas musicales distribuidas a lo largo del pentagrama (negras, corcheas, semicorcheas)
+      const noteSpecs = [
+        { normX: 0.14, lineOff: 1.5, type: 'quarter', band: 2 },
+        { normX: 0.23, lineOff: -0.5, type: 'eighth', band: 6 },
+        { normX: 0.32, lineOff: 0.5, type: 'beamed', band: 12 },
+        { normX: 0.43, lineOff: -1.5, type: 'quarter', band: 18 },
+        { normX: 0.52, lineOff: 1.0, type: 'sixteenth', band: 24 },
+        { normX: 0.62, lineOff: -0.5, type: 'beamed', band: 30 },
+        { normX: 0.72, lineOff: 0.0, type: 'eighth', band: 36 },
+        { normX: 0.81, lineOff: -1.0, type: 'sixteenth', band: 42 },
+        { normX: 0.90, lineOff: 1.0, type: 'quarter', band: 48 },
+      ];
+
+      const headRx = Math.max(4.5, staffSpacing * 0.66);
+      const headRy = Math.max(3.3, staffSpacing * 0.47);
+      const stemH = staffSpacing * 3.1;
+
+      noteSpecs.forEach((n, idx) => {
+        const bIdx = Math.min(this.smoothedBars.length - 1, Math.floor((n.band / 56) * this.smoothedBars.length));
+        const val = this.smoothedBars[bIdx] || 0;
+        const x = vizX + n.normX * vizWidth;
+        const bounceY = -val * staffSpacing * 1.15;
+        const y = staffCenterY(n.normX) + n.lineOff * staffSpacing + bounceY;
+        const scale = 0.94 + val * 0.36 + energy.bassEnergy * 0.1;
+
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(scale, scale);
+        ctx.fillStyle = val > 0.5 ? '#ffffff' : accent.bright;
+        ctx.strokeStyle = val > 0.5 ? '#ffffff' : accent.bright;
+        ctx.shadowColor = accent.glow;
+        ctx.shadowBlur = (10 + val * 18) * strokeScale;
+        ctx.lineWidth = Math.max(1.8, 2.2 * strokeScale);
+        ctx.lineCap = 'round';
+
+        const drawHeadAndStem = (ox, oy) => {
+          ctx.save();
+          ctx.translate(ox, oy);
+          ctx.rotate(-0.34);
+          ctx.beginPath();
+          ctx.ellipse(0, 0, headRx, headRy, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          ctx.beginPath();
+          ctx.moveTo(ox + headRx * 0.82, oy);
+          ctx.lineTo(ox + headRx * 0.82, oy - stemH);
+          ctx.stroke();
+        };
+
+        if (n.type === 'beamed') {
+          const dx = staffSpacing * 1.85;
+          const dy = -staffSpacing * 0.55;
+          drawHeadAndStem(0, 0);
+          drawHeadAndStem(dx, dy);
+          // Barra de unión (corchea doble)
+          ctx.lineWidth = Math.max(3.0, 3.6 * strokeScale);
+          ctx.beginPath();
+          ctx.moveTo(headRx * 0.82, -stemH);
+          ctx.lineTo(dx + headRx * 0.82, dy - stemH);
+          ctx.stroke();
+        } else {
+          drawHeadAndStem(0, 0);
+          if (n.type === 'eighth' || n.type === 'sixteenth') {
+            // Corchete 1
+            ctx.beginPath();
+            ctx.moveTo(headRx * 0.82, -stemH);
+            ctx.quadraticCurveTo(
+              headRx * 0.82 + staffSpacing * 1.35,
+              -stemH + staffSpacing * 0.65,
+              headRx * 0.82 + staffSpacing * 0.65,
+              -stemH + staffSpacing * 1.65
+            );
+            ctx.stroke();
+          }
+          if (n.type === 'sixteenth') {
+            // Corchete 2 (semicorchea)
+            ctx.beginPath();
+            ctx.moveTo(headRx * 0.82, -stemH + staffSpacing * 0.72);
+            ctx.quadraticCurveTo(
+              headRx * 0.82 + staffSpacing * 1.35,
+              -stemH + staffSpacing * 1.35,
+              headRx * 0.82 + staffSpacing * 0.65,
+              -stemH + staffSpacing * 2.3
+            );
+            ctx.stroke();
+          }
+        }
+
+        // Halo pulsante sutil en los golpes fuertes
+        if (val > 0.55) {
+          ctx.globalAlpha = (val - 0.55) * 0.8;
+          ctx.strokeStyle = accent.primary;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(0, 0, headRx * (1.8 + Math.sin(timeSec * 6 + idx) * 0.35), 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        ctx.restore();
+      });
     },
   };
 

@@ -104,6 +104,7 @@
           <div class="card-header">
             <span class="step-badge">1</span>
             <h2>Formato y Resolución</h2>
+            <button type="button" id="btnResetFormat" class="text-btn card-reset-btn">Restablecer</button>
           </div>
 
           <div class="format-grid">
@@ -148,6 +149,7 @@
           <div class="card-header">
             <span class="step-badge">2</span>
             <h2>Audio y Recorte</h2>
+            <button type="button" id="btnResetAudioTrim" class="text-btn card-reset-btn">Restablecer</button>
           </div>
 
           <label class="upload-box" for="audioInput">
@@ -159,13 +161,14 @@
             </div>
           </label>
 
-          <!-- Mini onda visual con rango de recorte -->
+          <!-- Mini onda visual interactiva (ratón y táctil) con rango de recorte -->
           <div id="waveformBox" class="waveform-box hidden">
-            <canvas id="waveformCanvas" width="360" height="58"></canvas>
+            <canvas id="waveformCanvas" width="360" height="62"></canvas>
             <div class="waveform-times">
               <span id="trimDurationBadge">Duración seleccionada: 00:00</span>
               <span id="totalDurationLabel">Total: 00:00</span>
             </div>
+            <div class="waveform-hint">↔ Arrastra el área seleccionada o sus bordes (mouse o táctil)</div>
           </div>
 
           <div class="quick-pills mt-sm">
@@ -248,10 +251,11 @@
           <div class="card-header">
             <span class="step-badge">4</span>
             <h2>Visualizador de Audio y Color</h2>
+            <button type="button" id="btnResetVisualizer" class="text-btn card-reset-btn">Restablecer</button>
           </div>
 
           <div class="field">
-            <label>Estilo de Onda / Visualizador (40 estilos con buscador)</label>
+            <label>Estilo de Onda / Visualizador (50 estilos con buscador)</label>
             <div id="visualizerStylePicker" class="word-font-picker"></div>
           </div>
 
@@ -318,6 +322,22 @@
                 <span class="swatch-dot" style="background: #34d399"></span>
                 <span>Esmeralda</span>
               </button>
+              <label
+                id="customAccentSwatch"
+                class="accent-swatch accent-swatch-custom"
+                data-accent="custom"
+                title="Elegir cualquier color RGB/HEX en la paleta libre"
+              >
+                <input
+                  type="color"
+                  id="customAccentInput"
+                  class="custom-color-input"
+                  value="#f43f5e"
+                  aria-label="Color personalizado"
+                />
+                <span class="custom-color-text">Color personalizado</span>
+                <span id="customAccentHexLabel" class="custom-hex-badge">#F43F5E</span>
+              </label>
             </div>
           </div>
         </section>
@@ -327,6 +347,7 @@
           <div class="card-header">
             <span class="step-badge">5</span>
             <h2>Textos, Tipografía e Insignia</h2>
+            <button type="button" id="btnResetBranding" class="text-btn card-reset-btn">Restablecer</button>
           </div>
 
           <!-- Bloque Título de Canción -->
@@ -393,6 +414,22 @@
               <input type="range" id="channelSizeSlider" min="60" max="160" step="2" value="100" />
             </div>
 
+            <div class="slider-item mt-xs">
+              <div class="slider-head">
+                <label for="badgePosXSlider">Posición X (Horizontal)</label>
+                <span id="badgePosXVal" class="mono-hint">0%</span>
+              </div>
+              <input type="range" id="badgePosXSlider" min="-100" max="100" step="1" value="0" />
+            </div>
+
+            <div class="slider-item mt-xs">
+              <div class="slider-head">
+                <label for="badgePosYSlider">Posición Y (Vertical)</label>
+                <span id="badgePosYVal" class="mono-hint">0%</span>
+              </div>
+              <input type="range" id="badgePosYSlider" min="-100" max="100" step="1" value="0" />
+            </div>
+
             <label class="upload-box compact mt-sm" for="logoInput">
               <input type="file" id="logoInput" accept=".jpg,.jpeg,.png,.webp,.svg,image/*" />
               <div class="upload-icon">✨</div>
@@ -412,6 +449,7 @@
           <div class="card-header">
             <span class="step-badge">6</span>
             <h2>Efectos de Entrada y Salida</h2>
+            <button type="button" id="btnResetEffects" class="text-btn card-reset-btn">Restablecer</button>
           </div>
 
           <div class="two-cols">
@@ -427,11 +465,19 @@
             <div class="field">
               <label for="introDuration">Duración Intro</label>
               <select id="introDuration">
+                <option value="0">0 segundos</option>
                 <option value="1">1 segundo</option>
                 <option value="2" selected>2 segundos</option>
                 <option value="3">3 segundos</option>
                 <option value="4">4 segundos</option>
                 <option value="5">5 segundos</option>
+                <option value="6">6 segundos</option>
+                <option value="8">8 segundos</option>
+                <option value="10">10 segundos</option>
+                <option value="12">12 segundos</option>
+                <option value="15">15 segundos</option>
+                <option value="18">18 segundos</option>
+                <option value="20">20 segundos</option>
               </select>
             </div>
           </div>
@@ -449,11 +495,19 @@
             <div class="field">
               <label for="outroDuration">Duración Outro</label>
               <select id="outroDuration">
+                <option value="0">0 segundos</option>
                 <option value="1">1 segundo</option>
                 <option value="2">2 segundos</option>
                 <option value="3" selected>3 segundos</option>
                 <option value="4">4 segundos</option>
                 <option value="5">5 segundos</option>
+                <option value="6">6 segundos</option>
+                <option value="8">8 segundos</option>
+                <option value="10">10 segundos</option>
+                <option value="12">12 segundos</option>
+                <option value="15">15 segundos</option>
+                <option value="18">18 segundos</option>
+                <option value="20">20 segundos</option>
               </select>
             </div>
           </div>
@@ -464,6 +518,7 @@
           <div class="card-header">
             <span class="step-badge">7</span>
             <h2>Animación Like y Suscribirse</h2>
+            <button type="button" id="btnResetCta" class="text-btn card-reset-btn">Restablecer</button>
           </div>
 
           <label class="toggle-row">
@@ -472,7 +527,7 @@
           </label>
 
           <div class="field mt-sm">
-            <label for="ctaStyleSelect">Estilo de Animación Like y Suscribirse</label>
+            <label for="ctaStyleSelect">Estilo de Animación Like y Suscribirse (12 estilos)</label>
             <select id="ctaStyleSelect">
               <option value="classicCard" selected>1. Clásico Tipo Tarjeta (Blanca → Azul → Roja → Suscrito)</option>
               <option value="dualBell">2. Barra Dual Con Campanita (YouTube Moderno)</option>
@@ -480,6 +535,12 @@
               <option value="minimalFloat">4. Pulso Minimalista Flotante (Sin fondo pesado)</option>
               <option value="goldRibbon">5. Cinta Elegante Dorada (Estilo Gala / Bolero-Bachata)</option>
               <option value="cascadePills">6. Píldoras Independientes en Cascada (3D)</option>
+              <option value="romanticAcoustic">7. Romántico / Acústico (Brillo Cálido y Corazones)</option>
+              <option value="cyberNeonGlow">8. Neón Brillante Cyber (Doble Halo Luminoso)</option>
+              <option value="pureGlassMinimal">9. Minimalista Translúcido (Glassmorphism Puro)</option>
+              <option value="cinemaLowerThird">10. Cinta Cinematográfica Inferior (Lower Third)</option>
+              <option value="youtubeClassicCursor">11. Botón Rojo Clásico YouTube (Con Cursor Animado)</option>
+              <option value="compactShorts9x16">12. Compacto Vertical Shorts (Ideal 9:16)</option>
             </select>
           </div>
 
@@ -501,6 +562,7 @@
           <div class="card-header">
             <span class="step-badge">8</span>
             <h2>Atributos (Propiedades del MP4)</h2>
+            <button type="button" id="btnResetAttributes" class="text-btn card-reset-btn">Restablecer</button>
           </div>
 
           <div class="field">

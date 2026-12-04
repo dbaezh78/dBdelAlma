@@ -82,8 +82,10 @@ rules_version = '2';
 //   - logoUrl: string (0..2000 chars, empty string, https:// URL, or firestore://(audio|background|logo)?... pointer)
 //   - logoImageName: string (0..260 chars)
 //   - thumbnailBase64: string (0..120000 chars, empty string or data:image/{jpeg,png,webp};base64,...)
-//   - settings: map (strict 34-key schema covering format, quality, trim,
-//       background framing, visualizer, typography, intro/outro, CTA, and MP4 attributes)
+//   - settings: map (strict 37-key schema: 34 required + 3 optional keys
+//       [customAccentHex (0..16 chars), badgePosX (-100..100), badgePosY (-100..100)],
+//       covering format, quality, trim, background framing, visualizer, typography,
+//       badge positioning, intro/outro [0..20s], CTA, and MP4 attributes)
 //   - createdAt: timestamp (near request.time on create, immutable)
 //   - updatedAt: timestamp (near request.time on create and update)
 //
@@ -436,7 +438,7 @@ service cloud.firestore {
     }
 
     function isValidVideoProjectSettings(s) {
-      let allowedKeys = [
+      let requiredKeys = [
         'format',
         'quality',
         'showSafeZoneGuide',
@@ -472,8 +474,47 @@ service cloud.firestore {
         'attrAlbum',
         'attrComment'
       ];
+      let allowedKeys = [
+        'format',
+        'quality',
+        'showSafeZoneGuide',
+        'trimStart',
+        'trimEnd',
+        'bgPosX',
+        'bgPosY',
+        'bgZoom',
+        'kenBurns',
+        'visualizerStyle',
+        'waveScale',
+        'wavePosY16x9',
+        'wavePosY9x16',
+        'accentKey',
+        'customAccentHex',
+        'songTitle',
+        'titleFont',
+        'titleSize',
+        'channelName',
+        'channelSubtitle',
+        'channelFont',
+        'channelSize',
+        'badgePosX',
+        'badgePosY',
+        'introEffect',
+        'introDuration',
+        'outroEffect',
+        'outroDuration',
+        'ctaEnabled',
+        'ctaStyle',
+        'ctaLang',
+        'attrTitle',
+        'attrTitleCustom',
+        'attrArtist',
+        'attrWriters',
+        'attrAlbum',
+        'attrComment'
+      ];
       return s is map &&
-             s.keys().hasAll(allowedKeys) &&
+             s.keys().hasAll(requiredKeys) &&
              s.keys().hasOnly(allowedKeys) &&
              s.format is string &&
              s.format in ['16:9', '9:16'] &&
@@ -491,6 +532,7 @@ service cloud.firestore {
              isValidNumber(s.wavePosY16x9, 0, 100) &&
              isValidNumber(s.wavePosY9x16, 0, 100) &&
              isValidString(s, 'accentKey', 1, 32) &&
+             isValidOptionalString(s, 'customAccentHex', 0, 16) &&
              isValidString(s, 'songTitle', 0, 200) &&
              isValidString(s, 'titleFont', 1, 120) &&
              isValidNumber(s.titleSize, 40, 250) &&
@@ -498,12 +540,14 @@ service cloud.firestore {
              isValidString(s, 'channelSubtitle', 0, 120) &&
              isValidString(s, 'channelFont', 1, 120) &&
              isValidNumber(s.channelSize, 40, 250) &&
+             (!('badgePosX' in s) || isValidNumber(s.badgePosX, -100, 100)) &&
+             (!('badgePosY' in s) || isValidNumber(s.badgePosY, -100, 100)) &&
              s.introEffect is string &&
              s.introEffect in ['none', 'fade', 'zoom', 'slide'] &&
-             isValidNumber(s.introDuration, 0, 15) &&
+             isValidNumber(s.introDuration, 0, 20) &&
              s.outroEffect is string &&
              s.outroEffect in ['none', 'fade', 'dissolve', 'zoomOut'] &&
-             isValidNumber(s.outroDuration, 0, 15) &&
+             isValidNumber(s.outroDuration, 0, 20) &&
              s.ctaEnabled is bool &&
              isValidString(s, 'ctaStyle', 1, 64) &&
              s.ctaLang is string &&
