@@ -97,6 +97,8 @@ async function signInWithGoogle() {
         `La cuenta "${unauthorizedEmail}" no está autorizada para acceder a la nube de dB del Alma.`
       );
     }
+    currentUser = result.user || null;
+    notifyAuthListeners();
     return result.user;
   } catch (err) {
     const code = err && err.code ? err.code : '';
@@ -312,9 +314,23 @@ function mapSnapshotToProjects(snap) {
 
 async function listProjects() {
   if (!currentUser) return [];
-  const q = query(collection(db, COLLECTION_NAME), where('uid', '==', currentUser.uid));
-  const snap = await getDocs(q);
-  return mapSnapshotToProjects(snap);
+  try {
+    const q = query(collection(db, COLLECTION_NAME), where('uid', '==', currentUser.uid));
+    const snap = await getDocs(q);
+    return mapSnapshotToProjects(snap);
+  } catch (err) {
+    console.error('[DBVideoCloud] Error listando proyectos:', {
+      path: COLLECTION_NAME,
+      uid: currentUser.uid,
+      email: currentUser.email,
+      err,
+    });
+    const wrapped = new Error(
+      `[Paso 1 - listar ${COLLECTION_NAME}] ${err instanceof Error ? err.message : String(err)}`
+    );
+    wrapped.code = err && err.code ? err.code : undefined;
+    throw wrapped;
+  }
 }
 
 /**
@@ -379,16 +395,36 @@ async function uploadBlobAsFirestoreChunks({
       const b64 = uint8ToBase64(fullBytes.subarray(start, end));
       const chunkId = `${kind}_${String(idx).padStart(4, '0')}`;
 
-      await setDoc(doc(chunksCol, chunkId), {
-        uid,
-        kind,
-        index: idx,
-        total: totalChunks,
-        mimeType,
-        version,
-        data: b64,
-        updatedAt: serverTimestamp(),
-      });
+      try {
+        await setDoc(doc(chunksCol, chunkId), {
+          uid,
+          kind,
+          index: idx,
+          total: totalChunks,
+          mimeType,
+          version,
+          data: b64,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (chunkErr) {
+        console.error('[DBVideoCloud] Error escribiendo fragmento multimedia:', {
+          path: `${COLLECTION_NAME}/${projectId}/${CHUNKS_SUBCOLLECTION}/${chunkId}`,
+          uid,
+          kind,
+          index: idx,
+          total: totalChunks,
+          mimeType,
+          dataLen: b64.length,
+          err: chunkErr,
+        });
+        const wrapped = new Error(
+          `[Paso 2 - ${COLLECTION_NAME}/${projectId}/${CHUNKS_SUBCOLLECTION}/${chunkId}] ${
+            chunkErr instanceof Error ? chunkErr.message : String(chunkErr)
+          }`
+        );
+        wrapped.code = chunkErr && chunkErr.code ? chunkErr.code : undefined;
+        throw wrapped;
+      }
 
       if (typeof onChunkDone === 'function') {
         onChunkDone(1);
@@ -585,15 +621,38 @@ async function saveProject({
   };
 
   const docRef = doc(db, COLLECTION_NAME, projectId);
-  if (isUpdate) {
-    await updateDoc(docRef, baseFields);
-  } else {
-    await setDoc(docRef, {
-      projectId: cleanStr(projectId, 128),
+  try {
+    if (isUpdate) {
+      await updateDoc(docRef, baseFields);
+    } else {
+      await setDoc(docRef, {
+        projectId: cleanStr(projectId, 128),
+        uid,
+        ...baseFields,
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (docErr) {
+    console.error('[DBVideoCloud] Error escribiendo documento de proyecto:', {
+      path: `${COLLECTION_NAME}/${projectId}`,
+      isUpdate,
       uid,
-      ...baseFields,
-      createdAt: serverTimestamp(),
+      email: currentUser?.email,
+      keys: Object.keys(baseFields),
+      settingsKeys: Object.keys(baseFields.settings || {}),
+      audioUrl: baseFields.audioUrl,
+      backgroundUrl: baseFields.backgroundUrl,
+      logoUrl: baseFields.logoUrl,
+      thumbLen: baseFields.thumbnailBase64.length,
+      err: docErr,
     });
+    const wrapped = new Error(
+      `[Paso 3 - ${COLLECTION_NAME}/${projectId} (${isUpdate ? 'update' : 'create'})] ${
+        docErr instanceof Error ? docErr.message : String(docErr)
+      }`
+    );
+    wrapped.code = docErr && docErr.code ? docErr.code : undefined;
+    throw wrapped;
   }
 
   // Limpiar fragmentos antiguos en segundo plano
