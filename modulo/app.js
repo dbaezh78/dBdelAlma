@@ -168,6 +168,15 @@
     songTitle: 'Mi Canción del Alma',
     titleFont: 'Montserrat',
     titleSize: 100, // 60..160 (%)
+    titleFillColor: '#ffffff',
+    titleStrokeColor: '#000000',
+    titleStrokeWidth: 4, // 0..24 px
+    titleDelaySec: 0, // 0..30 seg
+    titleIntroEffect: 'none', // 'none' | 'fade' | 'zoom' | 'typewriter' | 'magicStars'
+    titleCometEnabled: false,
+    titleGlowEnabled: false,
+    titleGlowIntervalSec: 6, // 2..30 seg
+    manualTitleTestStartSec: null,
 
     channelName: 'dB del Alma',
     channelSubtitle: 'Canal Oficial',
@@ -317,6 +326,20 @@
     titleFontPicker: document.getElementById('titleFontPicker'),
     titleSizeSlider: document.getElementById('titleSizeSlider'),
     titleSizeVal: document.getElementById('titleSizeVal'),
+    titleFillColorInput: document.getElementById('titleFillColorInput'),
+    titleFillColorHex: document.getElementById('titleFillColorHex'),
+    titleStrokeColorInput: document.getElementById('titleStrokeColorInput'),
+    titleStrokeColorHex: document.getElementById('titleStrokeColorHex'),
+    titleStrokeWidthSlider: document.getElementById('titleStrokeWidthSlider'),
+    titleStrokeWidthVal: document.getElementById('titleStrokeWidthVal'),
+    titleDelaySlider: document.getElementById('titleDelaySlider'),
+    titleDelayVal: document.getElementById('titleDelayVal'),
+    titleIntroEffectSelect: document.getElementById('titleIntroEffectSelect'),
+    btnTestTitleIntro: document.getElementById('btnTestTitleIntro'),
+    titleCometToggle: document.getElementById('titleCometToggle'),
+    titleGlowToggle: document.getElementById('titleGlowToggle'),
+    titleGlowIntervalRow: document.getElementById('titleGlowIntervalRow'),
+    titleGlowIntervalInput: document.getElementById('titleGlowIntervalInput'),
 
     channelNameInput: document.getElementById('channelNameInput'),
     channelSubtitleInput: document.getElementById('channelSubtitleInput'),
@@ -421,6 +444,31 @@
     }
   }
 
+  function syncTitleStyleControlsUI() {
+    const fillHex = normalizeHexColor(state.titleFillColor, '#ffffff');
+    const strokeHex = normalizeHexColor(state.titleStrokeColor, '#000000');
+    state.titleFillColor = fillHex;
+    state.titleStrokeColor = strokeHex;
+    if (els.titleFillColorInput) els.titleFillColorInput.value = fillHex;
+    if (els.titleFillColorHex) els.titleFillColorHex.textContent = fillHex.toUpperCase();
+    if (els.titleStrokeColorInput) els.titleStrokeColorInput.value = strokeHex;
+    if (els.titleStrokeColorHex) els.titleStrokeColorHex.textContent = strokeHex.toUpperCase();
+    if (els.titleStrokeWidthSlider) els.titleStrokeWidthSlider.value = String(state.titleStrokeWidth);
+    if (els.titleStrokeWidthVal) els.titleStrokeWidthVal.textContent = `${state.titleStrokeWidth} px`;
+    if (els.titleDelaySlider) els.titleDelaySlider.value = String(state.titleDelaySec);
+    if (els.titleDelayVal) els.titleDelayVal.textContent = `${Number(state.titleDelaySec).toFixed(1)}s`;
+    if (els.titleIntroEffectSelect) els.titleIntroEffectSelect.value = state.titleIntroEffect;
+    if (els.titleCometToggle) els.titleCometToggle.checked = Boolean(state.titleCometEnabled);
+    if (els.titleGlowToggle) els.titleGlowToggle.checked = Boolean(state.titleGlowEnabled);
+    if (els.titleGlowIntervalInput) {
+      els.titleGlowIntervalInput.value = String(state.titleGlowIntervalSec);
+      els.titleGlowIntervalInput.disabled = !state.titleGlowEnabled;
+    }
+    if (els.titleGlowIntervalRow) {
+      els.titleGlowIntervalRow.style.opacity = state.titleGlowEnabled ? '1' : '0.45';
+    }
+  }
+
   function formatTime(seconds) {
     const safe = Math.max(0, Number(seconds) || 0);
     const mins = Math.floor(safe / 60);
@@ -430,20 +478,18 @@
 
   function sanitizeBaseName(title) {
     return (
-      (title || 'Cancion_dB_del_Alma')
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .replace(/[^a-zA-Z0-9\s_-]/g, '')
+      (title || 'Canción dB del Alma')
+        .replace(/_/g, ' ')
+        .replace(/[\/\\:*?"<>|\x00-\x1F]/g, '')
+        .replace(/\s+/g, ' ')
         .trim()
-        .replace(/\s+/g, '_')
-        .slice(0, 60) || 'Cancion_dB_del_Alma'
+        .replace(/\.+$/g, '')
+        .slice(0, 80) || 'Canción dB del Alma'
     );
   }
 
-  function sanitizeFilename(title, format) {
-    const base = sanitizeBaseName(title);
-    const suffix = format === '9:16' ? 'Short_9x16' : '16x9';
-    return `${base}_${suffix}.mp4`;
+  function sanitizeFilename(title) {
+    return `${sanitizeBaseName(title)}.mp4`;
   }
 
   function getSelectedDuration() {
@@ -476,6 +522,33 @@
   function easeInOutQuad(t) {
     const x = Math.max(0, Math.min(1, t));
     return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+  }
+
+  function easeOutBack(t) {
+    const x = Math.max(0, Math.min(1, t));
+    const c1 = 1.70158;
+    const c3 = c1 + 1;
+    return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+  }
+
+  function drawFourPointStar(context, cx, cy, outerR, innerR, rotRad, color, alpha) {
+    context.save();
+    context.translate(cx, cy);
+    context.rotate(rotRad || 0);
+    context.globalAlpha *= Math.max(0, Math.min(1, alpha));
+    context.fillStyle = color;
+    context.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const r = i % 2 === 0 ? outerR : innerR;
+      const a = (i * Math.PI) / 4;
+      const px = Math.cos(a) * r;
+      const py = Math.sin(a) * r;
+      if (i === 0) context.moveTo(px, py);
+      else context.lineTo(px, py);
+    }
+    context.closePath();
+    context.fill();
+    context.restore();
   }
 
   function preloadFont(fontKey) {
@@ -1130,68 +1203,22 @@
     });
 
     // =====================================================================
-    // 3. TÍTULO DE LA CANCIÓN (FUENTE + TAMAÑO PERSONALIZABLES, SIN toUpperCase)
+    // 3. TÍTULO DE LA CANCIÓN (COLOR RELLENO/BORDE + RETRASO + ENTRADAS + COMETA + DESTELLO)
     // =====================================================================
-    const titleText = (state.songTitle || '').trim() || 'Sin título';
-    const titleFontStack = window.DBFontPicker.buildFontStack(state.titleFont);
-    const isScriptTitle = SCRIPT_FONTS.has(state.titleFont);
-    const titleScale = (state.titleSize || 100) / 100;
-    const baseTitlePx = isVertical ? W * 0.058 : H * 0.056;
-    const titleFontSize = Math.round(baseTitlePx * titleScale * (isScriptTitle ? 1.22 : 1));
-    const titleWeight = isScriptTitle ? 700 : 800;
-
-    // Mantener el título cómodamente encima del visualizador sin salirse del borde superior
-    const desiredTitleBottomY = vizBaselineY - vizMaxH - (isVertical ? H * 0.032 : H * 0.025);
-    const minTitleBottomY = isVertical ? H * 0.28 : H * 0.24;
-    const safeTitleBottomY = Math.max(minTitleBottomY, desiredTitleBottomY);
-
-    ctx.save();
-    ctx.font = `${titleWeight} ${titleFontSize}px ${titleFontStack}`;
-    ctx.fillStyle = '#ffffff';
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
-    ctx.shadowBlur = 22;
-    ctx.shadowOffsetY = 4;
-
-    if (isVertical) {
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'bottom';
-      const lines = wrapCanvasText(ctx, titleText, vizWidth, 2);
-      const lineStep = titleFontSize * 1.18;
-
-      const ruleW = Math.min(vizWidth * 0.35, 180);
-      ctx.save();
-      ctx.fillStyle = accent.primary;
-      ctx.shadowColor = accent.glow;
-      ctx.shadowBlur = 12;
-      drawRoundedRect(ctx, (W - ruleW) / 2, safeTitleBottomY + 10, ruleW, 4, 2);
-      ctx.fill();
-      ctx.restore();
-
-      lines.forEach((line, idx) => {
-        const yPos = safeTitleBottomY - (lines.length - 1 - idx) * lineStep;
-        ctx.fillText(line, W / 2, yPos);
-      });
-    } else {
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'bottom';
-      const maxTitleW = vizWidth * 0.62;
-      const lines = wrapCanvasText(ctx, titleText, maxTitleW, 2);
-      const lineStep = titleFontSize * 1.16;
-
-      const tagSize = Math.round(H * 0.017);
-      ctx.save();
-      ctx.font = `700 ${tagSize}px "Montserrat", sans-serif`;
-      ctx.fillStyle = accent.primary;
-      ctx.shadowBlur = 10;
-      ctx.fillText('●  Audio Oficial', vizX, safeTitleBottomY - lines.length * lineStep - 4);
-      ctx.restore();
-
-      lines.forEach((line, idx) => {
-        const yPos = safeTitleBottomY - (lines.length - 1 - idx) * lineStep;
-        ctx.fillText(line, vizX, yPos);
-      });
-    }
-    ctx.restore();
+    drawAnimatedSongTitle(ctx, {
+      W,
+      H,
+      isVertical,
+      vizX,
+      vizWidth,
+      vizBaselineY,
+      vizMaxH,
+      accent,
+      elapsedSec,
+      animTime,
+      isActiveAudio,
+      isExporting,
+    });
 
     // =====================================================================
     // 4. INSIGNIA / CANAL + CALL-TO-ACTION EMERGIENDO DESDE DETRÁS
@@ -1279,6 +1306,337 @@
     }
 
     ctx.restore();
+  }
+
+  function drawAnimatedSongTitle(context, cfg) {
+    const {
+      W,
+      H,
+      isVertical,
+      vizX,
+      vizWidth,
+      vizBaselineY,
+      vizMaxH,
+      accent,
+      elapsedSec,
+      animTime,
+      isActiveAudio,
+      isExporting,
+    } = cfg;
+
+    const delaySec = Math.max(0, Math.min(30, Number(state.titleDelaySec) || 0));
+    const effect = state.titleIntroEffect || 'none';
+
+    // Determinar tiempo local de entrada del título (soporta prueba manual en reposo + retraso exacto en reproducción/MP4)
+    let enterAgeSec = 999;
+    let isTestingIntro = false;
+    if (!isExporting && state.manualTitleTestStartSec !== null) {
+      const testAge = performance.now() / 1000 - state.manualTitleTestStartSec;
+      if (testAge <= 2.7) {
+        enterAgeSec = Math.max(0, testAge);
+        isTestingIntro = true;
+      } else {
+        state.manualTitleTestStartSec = null;
+      }
+    }
+
+    if (!isTestingIntro && (isActiveAudio || isExporting)) {
+      if (elapsedSec < delaySec) {
+        return; // Aún no llega el segundo de aparición configurado
+      }
+      enterAgeSec = Math.max(0, elapsedSec - delaySec);
+    }
+
+    const titleText = (state.songTitle || '').trim() || 'Sin título';
+    const titleFontStack = window.DBFontPicker.buildFontStack(state.titleFont);
+    const isScriptTitle = SCRIPT_FONTS.has(state.titleFont);
+    const titleScale = (state.titleSize || 100) / 100;
+    const baseTitlePx = isVertical ? W * 0.058 : H * 0.056;
+    const titleFontSize = Math.round(baseTitlePx * titleScale * (isScriptTitle ? 1.22 : 1));
+    const titleWeight = isScriptTitle ? 700 : 800;
+
+    const desiredTitleBottomY = vizBaselineY - vizMaxH - (isVertical ? H * 0.032 : H * 0.025);
+    const minTitleBottomY = isVertical ? H * 0.28 : H * 0.24;
+    const safeTitleBottomY = Math.max(minTitleBottomY, desiredTitleBottomY);
+
+    context.save();
+    context.font = `${titleWeight} ${titleFontSize}px ${titleFontStack}`;
+    context.textAlign = isVertical ? 'center' : 'left';
+    context.textBaseline = 'bottom';
+
+    const maxTitleW = isVertical ? vizWidth : vizWidth * 0.62;
+    const lines = wrapCanvasText(context, titleText, maxTitleW, 2);
+    const lineStep = titleFontSize * (isVertical ? 1.18 : 1.16);
+    const anchorX = isVertical ? W / 2 : vizX;
+
+    // Medir caja delimitadora exacta del título para centrar Zoom, Estrellas Mágicas, Cometa y Brillo
+    const lineWidths = lines.map((ln) => context.measureText(ln).width);
+    const maxLineW = Math.max(60, ...lineWidths);
+    const boxLeft = isVertical ? anchorX - maxLineW / 2 : anchorX;
+    const boxRight = boxLeft + maxLineW;
+    const boxBottom = safeTitleBottomY;
+    const boxTop = safeTitleBottomY - (lines.length - 1) * lineStep - titleFontSize;
+    const boxCenterX = (boxLeft + boxRight) * 0.5;
+    const boxCenterY = (boxTop + boxBottom) * 0.5;
+
+    // Calcular transformaciones según el efecto de entrada elegido
+    let alphaMul = 1;
+    let scaleMul = 1;
+    let offsetY = 0;
+    let magicStarPhase = -1;
+    let charRevealLimit = Infinity;
+
+    if (effect === 'fade' && enterAgeSec < 1.45) {
+      const p = easeOutCubic(enterAgeSec / 1.45);
+      alphaMul = p;
+      offsetY = (1 - p) * (titleFontSize * 0.24);
+    } else if (effect === 'zoom' && enterAgeSec < 1.35) {
+      const p = enterAgeSec / 1.35;
+      scaleMul = 0.52 + 0.48 * easeOutBack(p);
+      alphaMul = easeOutCubic(Math.min(1, p * 1.45));
+    } else if (effect === 'typewriter') {
+      const totalChars = lines.reduce((sum, l) => sum + l.length, 0);
+      const revealDur = Math.max(0.75, Math.min(2.2, totalChars * 0.068));
+      if (enterAgeSec < revealDur) {
+        charRevealLimit = Math.max(1, Math.floor((enterAgeSec / revealDur) * totalChars) + 1);
+      }
+    } else if (effect === 'magicStars' && enterAgeSec < 2.35) {
+      const textP = easeOutCubic(Math.min(1, enterAgeSec / 1.35));
+      alphaMul = textP;
+      scaleMul = 0.88 + 0.12 * textP;
+      magicStarPhase = enterAgeSec / 2.35; // 0..1
+    }
+
+    // Calcular pulso de iluminación periódica configurable (2s..30s)
+    let glowPulse = 0;
+    if (state.titleGlowEnabled) {
+      const interval = Math.max(2, Math.min(30, Number(state.titleGlowIntervalSec) || 6));
+      const glowClock = isActiveAudio || isExporting ? Math.max(0, elapsedSec - delaySec) : animTime;
+      const pulseDur = Math.min(1.4, interval * 0.55);
+      const phase = glowClock % interval;
+      if (phase < pulseDur) {
+        glowPulse = Math.sin((phase / pulseDur) * Math.PI);
+      }
+    }
+
+    const fillHex = normalizeHexColor(state.titleFillColor, '#ffffff');
+    const strokeHex = normalizeHexColor(state.titleStrokeColor, '#000000');
+    const strokeSetting = Math.max(0, Math.min(30, Number(state.titleStrokeWidth) || 0));
+    const scaledStrokeW = strokeSetting > 0 ? Math.max(1.5, strokeSetting * (titleFontSize / 58) * 1.65) : 0;
+
+    // Función auxiliar que dibuja contorno limpio (strokeText) antes del relleno (fillText)
+    const drawStyledTitleText = (text, tx, ty) => {
+      if (!text) return;
+      context.save();
+      context.lineJoin = 'round';
+      context.lineCap = 'round';
+      context.miterLimit = 2;
+
+      // Sombra de contraste + pulso de iluminación periódica
+      if (glowPulse > 0.01) {
+        context.shadowColor = accent.glow;
+        context.shadowBlur = 18 + glowPulse * 46;
+        context.shadowOffsetY = 0;
+      } else {
+        context.shadowColor = 'rgba(0, 0, 0, 0.85)';
+        context.shadowBlur = 22;
+        context.shadowOffsetY = 4;
+      }
+
+      if (scaledStrokeW > 0) {
+        context.strokeStyle = strokeHex;
+        context.lineWidth = scaledStrokeW;
+        context.strokeText(text, tx, ty);
+      }
+
+      context.fillStyle = fillHex;
+      context.fillText(text, tx, ty);
+
+      // Capa de resplandor aditivo suave durante el pulso de iluminación periódica
+      if (glowPulse > 0.04) {
+        context.save();
+        context.globalCompositeOperation = 'lighter';
+        context.globalAlpha *= glowPulse * 0.45;
+        context.shadowColor = '#ffffff';
+        context.shadowBlur = 26 * glowPulse;
+        context.fillStyle = accent.bright;
+        context.fillText(text, tx, ty);
+        context.restore();
+      }
+      context.restore();
+    };
+
+    context.globalAlpha *= Math.max(0, Math.min(1, alphaMul));
+
+    // Aplicar transformación de zoom / desplazamiento centrada en el título
+    context.translate(boxCenterX, boxCenterY + offsetY);
+    context.scale(scaleMul, scaleMul);
+    context.translate(-boxCenterX, -boxCenterY);
+
+    // Ornamento superior/inferior del título ("● Audio Oficial" o barra de acento en 9:16)
+    if (isVertical) {
+      const ruleW = Math.min(vizWidth * 0.35, 180);
+      context.save();
+      context.fillStyle = accent.primary;
+      context.shadowColor = accent.glow;
+      context.shadowBlur = 12 + glowPulse * 14;
+      drawRoundedRect(context, (W - ruleW) / 2, safeTitleBottomY + 10, ruleW, 4, 2);
+      context.fill();
+      context.restore();
+    } else {
+      const tagSize = Math.round(H * 0.017);
+      context.save();
+      context.font = `700 ${tagSize}px "Montserrat", sans-serif`;
+      context.textAlign = 'left';
+      context.textBaseline = 'bottom';
+      context.fillStyle = accent.primary;
+      context.shadowColor = accent.glow;
+      context.shadowBlur = 10 + glowPulse * 12;
+      context.fillText('●  Audio Oficial', vizX, safeTitleBottomY - lines.length * lineStep - 4);
+      context.restore();
+    }
+
+    // Dibujar las líneas del título (con soporte exacto para máquina de escribir letra a letra)
+    context.font = `${titleWeight} ${titleFontSize}px ${titleFontStack}`;
+    context.textAlign = isVertical ? 'center' : 'left';
+    context.textBaseline = 'bottom';
+
+    let consumedChars = 0;
+    lines.forEach((line, idx) => {
+      const yPos = safeTitleBottomY - (lines.length - 1 - idx) * lineStep;
+      if (charRevealLimit === Infinity) {
+        drawStyledTitleText(line, anchorX, yPos);
+      } else {
+        const remaining = charRevealLimit - consumedChars;
+        consumedChars += line.length;
+        if (remaining <= 0) return;
+        const partial = line.slice(0, remaining);
+        if (isVertical) {
+          // Mantener alineación fija desde el borde izquierdo real de la línea centrada
+          const fullW = lineWidths[idx] || 0;
+          const lineStartX = anchorX - fullW / 2;
+          context.save();
+          context.textAlign = 'left';
+          drawStyledTitleText(partial, lineStartX, yPos);
+          if (remaining < line.length) {
+            const curX = lineStartX + context.measureText(partial).width + 4;
+            context.fillStyle = accent.bright;
+            context.shadowColor = accent.glow;
+            context.shadowBlur = 12;
+            context.fillRect(curX, yPos - titleFontSize * 0.86, Math.max(3, titleFontSize * 0.055), titleFontSize * 0.82);
+          }
+          context.restore();
+        } else {
+          drawStyledTitleText(partial, anchorX, yPos);
+          if (remaining < line.length) {
+            const curX = anchorX + context.measureText(partial).width + 4;
+            context.save();
+            context.fillStyle = accent.bright;
+            context.shadowColor = accent.glow;
+            context.shadowBlur = 12;
+            context.fillRect(curX, yPos - titleFontSize * 0.86, Math.max(3, titleFontSize * 0.055), titleFontSize * 0.82);
+            context.restore();
+          }
+        }
+      }
+    });
+
+    // EFECTO DE ENTRADA: Estrellas mágicas destellando alrededor de las letras
+    if (magicStarPhase >= 0 && magicStarPhase <= 1) {
+      const starCount = 18;
+      context.save();
+      context.globalCompositeOperation = 'lighter';
+      for (let s = 0; s < starCount; s++) {
+        const seed = (s + 1) * 1.6180339;
+        const fracX = (s + 0.5) / starCount;
+        const jitterY = Math.sin(seed * 7.3) * 0.52;
+        const lifeStart = (s % 6) * 0.08;
+        const localP = (magicStarPhase - lifeStart) / 0.62;
+        if (localP <= 0 || localP >= 1) continue;
+
+        const env = Math.sin(localP * Math.PI);
+        const sx = boxLeft - 14 + fracX * (maxLineW + 28) + Math.cos(seed * 4) * localP * 18;
+        const sy = boxCenterY + jitterY * (boxBottom - boxTop + 26) - localP * 24;
+        const outerR = Math.max(6, titleFontSize * (0.14 + (s % 3) * 0.06)) * (0.65 + env * 0.55);
+        const starColor = s % 3 === 0 ? '#ffffff' : s % 3 === 1 ? accent.bright : accent.primary;
+
+        context.shadowColor = accent.glow;
+        context.shadowBlur = 14;
+        drawFourPointStar(context, sx, sy, outerR, outerR * 0.28, seed + localP * 2.2, starColor, env * 0.95);
+      }
+      context.restore();
+    }
+
+    // EFECTO CONTINUO: Cometa brillante cruzando periódicamente por delante del título
+    if (state.titleCometEnabled && alphaMul > 0.5) {
+      const cometCycle = 4.2;
+      const cometSweepDur = 1.35;
+      const cometClock = isActiveAudio || isExporting ? Math.max(0, elapsedSec - delaySec) : animTime;
+      const cPhase = cometClock % cometCycle;
+
+      if (cPhase < cometSweepDur) {
+        const p = easeInOutQuad(cPhase / cometSweepDur);
+        const fadeEnv = Math.sin((cPhase / cometSweepDur) * Math.PI);
+        const startX = boxLeft - titleFontSize * 0.9;
+        const endX = boxRight + titleFontSize * 0.9;
+        const headX = startX + (endX - startX) * p;
+        const headY =
+          boxCenterY -
+          Math.sin(p * Math.PI) * (titleFontSize * 0.28) +
+          (0.5 - p) * (titleFontSize * 0.16);
+        const tailLen = Math.max(70, Math.min(260, maxLineW * 0.42));
+        const tailX = headX - tailLen;
+        const tailY = headY + titleFontSize * 0.08;
+
+        context.save();
+        context.globalCompositeOperation = 'lighter';
+        context.globalAlpha *= fadeEnv;
+
+        // Estela luminosa del cometa
+        const cometGrad = context.createLinearGradient(tailX, tailY, headX, headY);
+        cometGrad.addColorStop(0, 'rgba(255,255,255,0)');
+        cometGrad.addColorStop(0.55, accent.primary);
+        cometGrad.addColorStop(0.86, accent.bright);
+        cometGrad.addColorStop(1, '#ffffff');
+
+        context.strokeStyle = cometGrad;
+        context.lineWidth = Math.max(3, titleFontSize * 0.085);
+        context.lineCap = 'round';
+        context.shadowColor = accent.glow;
+        context.shadowBlur = 22;
+        context.beginPath();
+        context.moveTo(tailX, tailY);
+        context.quadraticCurveTo((tailX + headX) * 0.5, (tailY + headY) * 0.5 - 6, headX, headY);
+        context.stroke();
+
+        // Núcleo estrella brillante en la cabeza del cometa
+        const headR = Math.max(9, titleFontSize * 0.22);
+        drawFourPointStar(context, headX, headY, headR, headR * 0.25, p * 4.5, '#ffffff', 0.98);
+        context.fillStyle = '#ffffff';
+        context.beginPath();
+        context.arc(headX, headY, Math.max(2.6, titleFontSize * 0.055), 0, Math.PI * 2);
+        context.fill();
+
+        // Partículas chispeantes arrastradas por la estela del cometa
+        for (let k = 1; k <= 12; k++) {
+          const frac = k / 13;
+          const jitter = Math.sin(k * 9.7 + cometClock * 14) * (titleFontSize * 0.16 * frac);
+          const px = headX - tailLen * frac;
+          const py = headY + (tailY - headY) * frac + jitter;
+          const pr = Math.max(1.4, (1 - frac) * titleFontSize * 0.048);
+          context.save();
+          context.globalAlpha *= (1 - frac) * 0.92;
+          context.fillStyle = k % 2 === 0 ? '#ffffff' : accent.bright;
+          context.beginPath();
+          context.arc(px, py, pr, 0, Math.PI * 2);
+          context.fill();
+          context.restore();
+        }
+        context.restore();
+      }
+    }
+
+    context.restore();
   }
 
   function computeBadgeLayout(context, cfg) {
@@ -1903,6 +2261,14 @@
       songTitle: state.songTitle,
       titleFont: state.titleFont,
       titleSize: state.titleSize,
+      titleFillColor: state.titleFillColor,
+      titleStrokeColor: state.titleStrokeColor,
+      titleStrokeWidth: state.titleStrokeWidth,
+      titleDelaySec: state.titleDelaySec,
+      titleIntroEffect: state.titleIntroEffect,
+      titleCometEnabled: state.titleCometEnabled,
+      titleGlowEnabled: state.titleGlowEnabled,
+      titleGlowIntervalSec: state.titleGlowIntervalSec,
       channelName: state.channelName,
       channelSubtitle: state.channelSubtitle,
       channelFont: state.channelFont,
@@ -2223,6 +2589,27 @@
     state.songTitle = typeof s.songTitle === 'string' ? s.songTitle : 'Mi Canción del Alma';
     state.titleFont = typeof s.titleFont === 'string' && s.titleFont.trim() ? s.titleFont.trim() : 'Montserrat';
     state.titleSize = Number(s.titleSize) || 100;
+    state.titleFillColor = normalizeHexColor(s.titleFillColor, '#ffffff');
+    state.titleStrokeColor = normalizeHexColor(s.titleStrokeColor, '#000000');
+    state.titleStrokeWidth =
+      typeof s.titleStrokeWidth === 'number' && Number.isFinite(s.titleStrokeWidth)
+        ? Math.max(0, Math.min(24, s.titleStrokeWidth))
+        : 4;
+    state.titleDelaySec =
+      typeof s.titleDelaySec === 'number' && Number.isFinite(s.titleDelaySec)
+        ? Math.max(0, Math.min(30, s.titleDelaySec))
+        : 0;
+    state.titleIntroEffect = ['none', 'fade', 'zoom', 'typewriter', 'magicStars'].includes(
+      s.titleIntroEffect
+    )
+      ? s.titleIntroEffect
+      : 'none';
+    state.titleCometEnabled = Boolean(s.titleCometEnabled);
+    state.titleGlowEnabled = Boolean(s.titleGlowEnabled);
+    state.titleGlowIntervalSec =
+      typeof s.titleGlowIntervalSec === 'number' && Number.isFinite(s.titleGlowIntervalSec)
+        ? Math.max(2, Math.min(30, s.titleGlowIntervalSec))
+        : 6;
 
     state.channelName = typeof s.channelName === 'string' ? s.channelName : 'dB del Alma';
     state.channelSubtitle =
@@ -2274,6 +2661,7 @@
     if (titleFontPickerApi) titleFontPickerApi.setValue(state.titleFont);
     els.titleSizeSlider.value = String(state.titleSize);
     els.titleSizeVal.textContent = `${state.titleSize}%`;
+    syncTitleStyleControlsUI();
 
     els.channelNameInput.value = state.channelName;
     els.channelSubtitleInput.value = state.channelSubtitle;
@@ -3558,6 +3946,82 @@
       els.titleSizeVal.textContent = `${state.titleSize}%`;
     });
 
+    if (els.titleFillColorInput) {
+      const onTitleFill = () => {
+        state.titleFillColor = normalizeHexColor(els.titleFillColorInput.value, '#ffffff');
+        syncTitleStyleControlsUI();
+      };
+      els.titleFillColorInput.addEventListener('input', onTitleFill);
+      els.titleFillColorInput.addEventListener('change', onTitleFill);
+    }
+
+    if (els.titleStrokeColorInput) {
+      const onTitleStroke = () => {
+        state.titleStrokeColor = normalizeHexColor(els.titleStrokeColorInput.value, '#000000');
+        syncTitleStyleControlsUI();
+      };
+      els.titleStrokeColorInput.addEventListener('input', onTitleStroke);
+      els.titleStrokeColorInput.addEventListener('change', onTitleStroke);
+    }
+
+    if (els.titleStrokeWidthSlider) {
+      els.titleStrokeWidthSlider.addEventListener('input', () => {
+        state.titleStrokeWidth = Math.max(0, Math.min(24, Number(els.titleStrokeWidthSlider.value) || 0));
+        els.titleStrokeWidthVal.textContent = `${state.titleStrokeWidth} px`;
+      });
+    }
+
+    if (els.titleDelaySlider) {
+      els.titleDelaySlider.addEventListener('input', () => {
+        state.titleDelaySec = Math.max(0, Math.min(30, parseFloat(els.titleDelaySlider.value) || 0));
+        els.titleDelayVal.textContent = `${state.titleDelaySec.toFixed(1)}s`;
+      });
+    }
+
+    if (els.titleIntroEffectSelect) {
+      els.titleIntroEffectSelect.addEventListener('change', () => {
+        state.titleIntroEffect = els.titleIntroEffectSelect.value;
+        if (state.titleIntroEffect !== 'none' && !state.isExporting) {
+          state.manualTitleTestStartSec = performance.now() / 1000;
+        }
+      });
+    }
+
+    if (els.btnTestTitleIntro) {
+      els.btnTestTitleIntro.addEventListener('click', () => {
+        if (!state.isExporting) {
+          state.manualTitleTestStartSec = performance.now() / 1000;
+        }
+      });
+    }
+
+    if (els.titleCometToggle) {
+      els.titleCometToggle.addEventListener('change', () => {
+        state.titleCometEnabled = els.titleCometToggle.checked;
+      });
+    }
+
+    if (els.titleGlowToggle) {
+      els.titleGlowToggle.addEventListener('change', () => {
+        state.titleGlowEnabled = els.titleGlowToggle.checked;
+        syncTitleStyleControlsUI();
+      });
+    }
+
+    if (els.titleGlowIntervalInput) {
+      const onGlowInterval = () => {
+        const val = parseInt(els.titleGlowIntervalInput.value, 10);
+        if (Number.isFinite(val)) {
+          state.titleGlowIntervalSec = Math.max(2, Math.min(30, val));
+        }
+      };
+      els.titleGlowIntervalInput.addEventListener('input', onGlowInterval);
+      els.titleGlowIntervalInput.addEventListener('change', () => {
+        onGlowInterval();
+        els.titleGlowIntervalInput.value = String(state.titleGlowIntervalSec);
+      });
+    }
+
     els.channelNameInput.addEventListener('input', () => {
       state.channelName = els.channelNameInput.value;
     });
@@ -3677,6 +4141,14 @@
       els.btnResetBranding.addEventListener('click', () => {
         state.titleFont = 'Montserrat';
         state.titleSize = 100;
+        state.titleFillColor = '#ffffff';
+        state.titleStrokeColor = '#000000';
+        state.titleStrokeWidth = 4;
+        state.titleDelaySec = 0;
+        state.titleIntroEffect = 'none';
+        state.titleCometEnabled = false;
+        state.titleGlowEnabled = false;
+        state.titleGlowIntervalSec = 6;
         state.channelName = 'dB del Alma';
         state.channelSubtitle = 'Canal Oficial';
         state.channelFont = 'Montserrat';
@@ -3686,6 +4158,7 @@
         if (titleFontPickerApi) titleFontPickerApi.setValue('Montserrat');
         els.titleSizeSlider.value = '100';
         els.titleSizeVal.textContent = '100%';
+        syncTitleStyleControlsUI();
         els.channelNameInput.value = 'dB del Alma';
         els.channelSubtitleInput.value = 'Canal Oficial';
         if (channelFontPickerApi) channelFontPickerApi.setValue('Montserrat');
@@ -4019,6 +4492,7 @@
   updateCanvasResolutionAndUI();
   syncAccentPickerUI();
   syncDualColorControlsUI();
+  syncTitleStyleControlsUI();
   syncAttributesInputsFromState();
   bindEvents();
   syncEffectDurationAvailability();

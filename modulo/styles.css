@@ -695,6 +695,42 @@ input[type='range'] {
   gap: 6px;
 }
 
+.title-fx-box {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.field-row-inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.field-row-inline label {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+.inline-num-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.inline-num-wrap input[type='number'] {
+  width: 62px;
+  padding: 4px 7px;
+  text-align: center;
+  font-size: 12px;
+}
+
 /* ============ STAGE AREA (RIGHT) ============ */
 .stage-area {
   display: flex;

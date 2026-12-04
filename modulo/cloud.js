@@ -237,6 +237,18 @@ function sanitizeSettingsForFirestore(s) {
     songTitle: cleanStr(s.songTitle, 200),
     titleFont: cleanStr(s.titleFont || 'Montserrat', 120, 'Montserrat') || 'Montserrat',
     titleSize: clampNum(s.titleSize, 40, 250, 100),
+    titleFillColor: cleanStr(s.titleFillColor || '#ffffff', 16, '#ffffff'),
+    titleStrokeColor: cleanStr(s.titleStrokeColor || '#000000', 16, '#000000'),
+    titleStrokeWidth: clampNum(s.titleStrokeWidth, 0, 30, 4),
+    titleDelaySec: clampNum(s.titleDelaySec, 0, 30, 0),
+    titleIntroEffect: ['none', 'fade', 'zoom', 'typewriter', 'magicStars'].includes(
+      s.titleIntroEffect
+    )
+      ? s.titleIntroEffect
+      : 'none',
+    titleCometEnabled: Boolean(s.titleCometEnabled),
+    titleGlowEnabled: Boolean(s.titleGlowEnabled),
+    titleGlowIntervalSec: clampNum(s.titleGlowIntervalSec, 2, 30, 6),
     channelName: cleanStr(s.channelName, 120),
     channelSubtitle: cleanStr(s.channelSubtitle, 120),
     channelFont: cleanStr(s.channelFont || 'Montserrat', 120, 'Montserrat') || 'Montserrat',

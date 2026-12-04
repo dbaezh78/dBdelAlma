@@ -82,11 +82,17 @@ rules_version = '2';
 //   - logoUrl: string (0..2000 chars, empty string, https:// URL, or firestore://(audio|background|logo)?... pointer)
 //   - logoImageName: string (0..260 chars)
 //   - thumbnailBase64: string (0..120000 chars, empty string or data:image/{jpeg,png,webp};base64,...)
-//   - settings: map (strict 39-key schema: 34 required + 5 optional keys
+//   - settings: map (strict 47-key schema: 34 required + 13 optional keys
 //       [customAccentHex (0..16 chars), dualColorTop (0..16 chars),
-//        dualColorBottom (0..16 chars), badgePosX (-100..100), badgePosY (-100..100)],
+//        dualColorBottom (0..16 chars), titleFillColor (0..16 chars),
+//        titleStrokeColor (0..16 chars), titleStrokeWidth (0..30),
+//        titleDelaySec (0..30),
+//        titleIntroEffect ('none' | 'fade' | 'zoom' | 'typewriter' | 'magicStars'),
+//        titleCometEnabled (bool), titleGlowEnabled (bool),
+//        titleGlowIntervalSec (2..30), badgePosX (-100..100), badgePosY (-100..100)],
 //       covering format, quality, trim, background framing, visualizer, typography,
-//       badge positioning, intro/outro [0..20s], CTA, and MP4 attributes)
+//       song title styling & animations, badge positioning, intro/outro [0..20s], CTA,
+//       and MP4 attributes)
 //   - createdAt: timestamp (near request.time on create, immutable)
 //   - updatedAt: timestamp (near request.time on create and update)
 //
@@ -496,6 +502,14 @@ service cloud.firestore {
         'songTitle',
         'titleFont',
         'titleSize',
+        'titleFillColor',
+        'titleStrokeColor',
+        'titleStrokeWidth',
+        'titleDelaySec',
+        'titleIntroEffect',
+        'titleCometEnabled',
+        'titleGlowEnabled',
+        'titleGlowIntervalSec',
         'channelName',
         'channelSubtitle',
         'channelFont',
@@ -541,6 +555,14 @@ service cloud.firestore {
              isValidString(s, 'songTitle', 0, 200) &&
              isValidString(s, 'titleFont', 1, 120) &&
              isValidNumber(s.titleSize, 40, 250) &&
+             isValidOptionalString(s, 'titleFillColor', 0, 16) &&
+             isValidOptionalString(s, 'titleStrokeColor', 0, 16) &&
+             (!('titleStrokeWidth' in s) || isValidNumber(s.titleStrokeWidth, 0, 30)) &&
+             (!('titleDelaySec' in s) || isValidNumber(s.titleDelaySec, 0, 30)) &&
+             (!('titleIntroEffect' in s) || (s.titleIntroEffect is string && s.titleIntroEffect in ['none', 'fade', 'zoom', 'typewriter', 'magicStars'])) &&
+             (!('titleCometEnabled' in s) || s.titleCometEnabled is bool) &&
+             (!('titleGlowEnabled' in s) || s.titleGlowEnabled is bool) &&
+             (!('titleGlowIntervalSec' in s) || isValidNumber(s.titleGlowIntervalSec, 2, 30)) &&
              isValidString(s, 'channelName', 0, 120) &&
              isValidString(s, 'channelSubtitle', 0, 120) &&
              isValidString(s, 'channelFont', 1, 120) &&

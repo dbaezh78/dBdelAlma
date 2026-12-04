@@ -409,6 +409,97 @@
               </div>
               <input type="range" id="titleSizeSlider" min="60" max="160" step="2" value="100" />
             </div>
+
+            <!-- Colores de relleno y borde (estilo contorno/sticker) -->
+            <div class="dual-color-grid mt-xs">
+              <label class="dual-color-item" for="titleFillColorInput">
+                <span class="dual-color-label">Color de relleno</span>
+                <div class="dual-color-picker-row">
+                  <input
+                    type="color"
+                    id="titleFillColorInput"
+                    class="custom-color-input"
+                    value="#ffffff"
+                    aria-label="Color de relleno del título"
+                  />
+                  <span id="titleFillColorHex" class="custom-hex-badge">#FFFFFF</span>
+                </div>
+              </label>
+
+              <label class="dual-color-item" for="titleStrokeColorInput">
+                <span class="dual-color-label">Color de borde</span>
+                <div class="dual-color-picker-row">
+                  <input
+                    type="color"
+                    id="titleStrokeColorInput"
+                    class="custom-color-input"
+                    value="#000000"
+                    aria-label="Color de borde del título"
+                  />
+                  <span id="titleStrokeColorHex" class="custom-hex-badge">#000000</span>
+                </div>
+              </label>
+            </div>
+
+            <div class="slider-item mt-xs">
+              <div class="slider-head">
+                <label for="titleStrokeWidthSlider">Grosor del borde (Contorno)</label>
+                <span id="titleStrokeWidthVal" class="mono-hint">4 px</span>
+              </div>
+              <input type="range" id="titleStrokeWidthSlider" min="0" max="24" step="1" value="4" />
+            </div>
+
+            <!-- Entrada retardada y efecto de aparición del título -->
+            <div class="slider-item mt-xs">
+              <div class="slider-head">
+                <label for="titleDelaySlider">Retraso de aparición (segundos)</label>
+                <span id="titleDelayVal" class="mono-hint">0.0s</span>
+              </div>
+              <input type="range" id="titleDelaySlider" min="0" max="30" step="0.5" value="0" />
+            </div>
+
+            <div class="field mt-xs">
+              <label for="titleIntroEffectSelect">Efecto de entrada del Título</label>
+              <select id="titleIntroEffectSelect">
+                <option value="none" selected>Sin efecto (Directo)</option>
+                <option value="fade">Desvanecimiento suave (Fade In)</option>
+                <option value="zoom">Zoom cinematográfico (Acercamiento / Rebote)</option>
+                <option value="typewriter">Entrada letra a letra (Máquina de escribir)</option>
+                <option value="magicStars">Estrellas mágicas (Destellos y partículas)</option>
+              </select>
+            </div>
+
+            <button type="button" id="btnTestTitleIntro" class="chip-btn mt-xs" style="width: 100%; padding: 7px 10px;">
+              ✨ Probar entrada del título
+            </button>
+
+            <!-- Efectos continuos sobre el título: Cometa + Destello periódico -->
+            <div class="title-fx-box mt-xs">
+              <label class="toggle-row">
+                <input type="checkbox" id="titleCometToggle" />
+                <span>☄️ Efecto cometa en el título (cruzando por delante)</span>
+              </label>
+
+              <label class="toggle-row mt-xs">
+                <input type="checkbox" id="titleGlowToggle" />
+                <span>✨ Iluminar título periódicamente</span>
+              </label>
+
+              <div id="titleGlowIntervalRow" class="field-row-inline mt-xs">
+                <label for="titleGlowIntervalInput">Cada cuántos segundos iluminar</label>
+                <div class="inline-num-wrap">
+                  <input
+                    type="number"
+                    id="titleGlowIntervalInput"
+                    min="2"
+                    max="30"
+                    step="1"
+                    value="6"
+                  />
+                  <span class="mono-hint">seg</span>
+                </div>
+              </div>
+            </div>
           </div>
 
           <!-- Bloque Insignia / Canal -->
