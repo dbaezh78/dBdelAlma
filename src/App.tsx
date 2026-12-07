@@ -7,11 +7,13 @@ import {
 } from 'firebase/auth';
 import {
   BookOpen,
+  ChevronDown,
   LogOut,
   Music2,
   PanelLeft,
   PanelRight,
   AlertTriangle,
+  Settings,
   X,
   Film,
 } from 'lucide-react';
@@ -25,13 +27,28 @@ import {
   subscribeToSongs,
   updateSong,
 } from './services/firestoreService';
+import {
+  applyPreferencesToDocument,
+  getLyricFontMeta,
+  loadLocalPreferences,
+  saveLocalPreferences,
+  saveUserPreferencesCloud,
+  subscribeToUserPreferences,
+} from './services/preferencesService';
 import { BUILTIN_SUNO_TAGS } from './data/sunoCatalog';
-import type { Song, SongDraft, SunoTag, SunoTagCategory } from './types';
+import type {
+  Song,
+  SongDraft,
+  SunoTag,
+  SunoTagCategory,
+  UserPreferences,
+} from './types';
 import { AuthGate } from './components/AuthGate';
 import { SongSidebar } from './components/SongSidebar';
 import { SongEditor } from './components/SongEditor';
 import { SunoTagPanel } from './components/SunoTagPanel';
 import { SunoGuideModal } from './components/SunoGuideModal';
+import { SettingsModal } from './components/SettingsModal';
 import type { ColoredLyricsEditorHandle } from './components/ColoredLyricsEditor';
 
 const EMPTY_DRAFT: SongDraft = {
@@ -60,12 +77,33 @@ function songToDraft(song: Song): SongDraft {
   };
 }
 
+function isSongOwner(song: Song | null | undefined, userEmail: string | null | undefined): boolean {
+  if (!song || !userEmail) return false;
+  return song.createdByEmail.trim().toLowerCase() === userEmail.trim().toLowerCase();
+}
+
+function buildCopyTitle(originalTitle: string, user: User): string {
+  const rawName = (user.displayName || user.email?.split('@')[0] || 'Usuario').trim();
+  const shortName = rawName.split(/\s+/).slice(0, 2).join(' ');
+  const baseTitle = (originalTitle || 'Sin título')
+    .replace(/\s*\(Copia de [^)]+\)\s*$/i, '')
+    .trim();
+  return `${baseTitle || 'Canción'} (Copia de ${shortName})`.slice(0, 200);
+}
+
 export default function App() {
   // Auth state
   const [user, setUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [unauthorizedEmail, setUnauthorizedEmail] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+
+  // User Preferences (tema, tipografía y tamaño exclusivo para la letra)
+  const [preferences, setPreferences] = useState<UserPreferences>(() => {
+    const initial = loadLocalPreferences();
+    applyPreferencesToDocument(initial);
+    return initial;
+  });
 
   // Firestore data state
   const [songs, setSongs] = useState<Song[]>([]);
@@ -78,9 +116,12 @@ export default function App() {
   const [draft, setDraft] = useState<SongDraft>(EMPTY_DRAFT);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [duplicatingCopy, setDuplicatingCopy] = useState(false);
 
   // UI state
   const [showGuide, setShowGuide] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [mobilePanel, setMobilePanel] = useState<'none' | 'songs' | 'tags'>('none');
   const [toast, setToast] = useState<string | null>(null);
   const [prefillNewTag, setPrefillNewTag] = useState<{
@@ -91,6 +132,7 @@ export default function App() {
   } | null>(null);
 
   const editorRef = useRef<ColoredLyricsEditorHandle | null>(null);
+  const profileMenuRef = useRef<HTMLDivElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback((message: string) => {
@@ -100,8 +142,32 @@ export default function App() {
     }
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null);
-    }, 3200);
+    }, 3400);
   }, []);
+
+  // Aplicar tema, fuente y tamaño de letra al documento en cada cambio
+  useEffect(() => {
+    applyPreferencesToDocument(preferences);
+  }, [preferences]);
+
+  // Cerrar menú desplegable de perfil al hacer clic fuera o presionar Escape
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target as Node)) {
+        setProfileMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setProfileMenuOpen(false);
+    };
+    window.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      window.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [profileMenuOpen]);
 
   // Auth listener with email whitelist enforcement
   useEffect(() => {
@@ -129,6 +195,34 @@ export default function App() {
 
     return () => unsub();
   }, []);
+
+  // Cargar y sincronizar preferencias del usuario (localStorage + Firestore)
+  useEffect(() => {
+    if (!user?.email) return;
+    const localPrefs = loadLocalPreferences(user.email);
+    setPreferences(localPrefs);
+    applyPreferencesToDocument(localPrefs);
+
+    const unsubPrefs = subscribeToUserPreferences(user.uid, (cloudPrefs) => {
+      setPreferences(cloudPrefs);
+      saveLocalPreferences(cloudPrefs, user.email);
+      applyPreferencesToDocument(cloudPrefs);
+    });
+
+    return () => unsubPrefs();
+  }, [user]);
+
+  const handleChangePreferences = useCallback(
+    (next: UserPreferences) => {
+      setPreferences(next);
+      saveLocalPreferences(next, user?.email);
+      applyPreferencesToDocument(next);
+      if (user?.uid && user?.email) {
+        void saveUserPreferencesCloud(user.uid, user.email, next);
+      }
+    },
+    [user]
+  );
 
   // Subscribe to Firestore collections under dBdelAlma/workspace/*
   useEffect(() => {
@@ -177,6 +271,22 @@ export default function App() {
   // Combine custom tags (first) + built-in Suno catalog
   const allTags = useMemo(() => [...customTags, ...BUILTIN_SUNO_TAGS], [customTags]);
 
+  // Determinar canción seleccionada y si pertenece a otro miembro de la familia
+  const selectedSong = useMemo(
+    () => (selectedSongId ? songs.find((s) => s.id === selectedSongId) ?? null : null),
+    [selectedSongId, songs]
+  );
+
+  const isForeignSong = useMemo(
+    () => Boolean(selectedSong && user?.email && !isSongOwner(selectedSong, user.email)),
+    [selectedSong, user?.email]
+  );
+
+  const activeLyricFontMeta = useMemo(
+    () => getLyricFontMeta(preferences.lyricFont),
+    [preferences.lyricFont]
+  );
+
   const handleSignIn = async () => {
     setAuthError(null);
     setUnauthorizedEmail(null);
@@ -201,12 +311,15 @@ export default function App() {
           'El inicio de sesión con Google aún no está guardado/habilitado en Firebase Console. Haz clic en el botón azul "Guardar" en Authentication → Sign-in method → Google.'
         );
       } else {
-        setAuthError(err instanceof Error ? err.message : 'No se pudo completar el inicio de sesión.');
+        setAuthError(
+          err instanceof Error ? err.message : 'No se pudo completar el inicio de sesión.'
+        );
       }
     }
   };
 
   const handleSignOut = async () => {
+    setProfileMenuOpen(false);
     await signOut(auth);
     setUnauthorizedEmail(null);
     setSelectedSongId(null);
@@ -217,6 +330,7 @@ export default function App() {
   const handleSelectSong = (song: Song) => {
     if (
       hasUnsavedChanges &&
+      !isForeignSong &&
       song.id !== selectedSongId &&
       !window.confirm('Tienes cambios sin guardar. ¿Quieres cambiar de canción sin guardar?')
     ) {
@@ -231,6 +345,7 @@ export default function App() {
   const handleNewSong = () => {
     if (
       hasUnsavedChanges &&
+      !isForeignSong &&
       !window.confirm('Tienes cambios sin guardar. ¿Quieres empezar una canción nueva?')
     ) {
       return;
@@ -243,18 +358,55 @@ export default function App() {
   };
 
   const handleDraftChange = (updated: SongDraft) => {
+    if (isForeignSong) return;
     setDraft(updated);
     setHasUnsavedChanges(true);
   };
 
+  // Crea una copia independiente editable a nombre del usuario actual sin tocar la original
+  const handleDuplicateAsMyCopy = useCallback(async () => {
+    if (!user?.email) return;
+    setDuplicatingCopy(true);
+    setFirestoreError(null);
+    try {
+      const copyTitle = buildCopyTitle(draft.title || selectedSong?.title || 'Sin título', user);
+      const copyDraft: SongDraft = {
+        ...draft,
+        title: copyTitle,
+      };
+      const newId = await createSong(copyDraft, {
+        email: user.email,
+        displayName: user.displayName || user.email.split('@')[0],
+      });
+      setSelectedSongId(newId);
+      setDraft(copyDraft);
+      setHasUnsavedChanges(false);
+      showToast(`¡Copia "${copyTitle}" creada a tu nombre! Ya puedes editarla libremente.`);
+    } catch (err) {
+      console.error('Error creando copia de canción familiar:', err);
+      const msg = err instanceof Error ? err.message : 'Error al crear la copia';
+      setFirestoreError(`No se pudo crear tu copia: ${msg}`);
+    } finally {
+      setDuplicatingCopy(false);
+    }
+  }, [draft, selectedSong?.title, showToast, user]);
+
   const handleSaveSong = useCallback(async () => {
     if (!user?.email) return;
+
+    // Protección absoluta: si por cualquier motivo se intenta guardar una canción de otro miembro,
+    // crear automáticamente una copia independiente a nombre del usuario actual.
+    const existingSong = selectedSongId ? songs.find((s) => s.id === selectedSongId) : null;
+    if (existingSong && !isSongOwner(existingSong, user.email)) {
+      await handleDuplicateAsMyCopy();
+      return;
+    }
+
     setSaving(true);
     setFirestoreError(null);
     try {
-      if (selectedSongId) {
-        const existingSong = songs.find((s) => s.id === selectedSongId);
-        const hadComments = (existingSong?.stanzaComments?.length ?? 0) > 0;
+      if (selectedSongId && existingSong) {
+        const hadComments = (existingSong.stanzaComments?.length ?? 0) > 0;
         await updateSong(selectedSongId, draft, user.email, hadComments);
         setHasUnsavedChanges(false);
         showToast('Canción actualizada en dBdelAlma');
@@ -272,7 +424,7 @@ export default function App() {
       const msg = err instanceof Error ? err.message : 'Error al guardar';
       if (msg.toLowerCase().includes('permission')) {
         setFirestoreError(
-          'No se pudo guardar (Missing or insufficient permissions). Publica la versión más reciente de firestore.rules (la que incluye stanzaComments) en Consola de Firebase → db-mcloud → Firestore Database → Reglas.'
+          'No se pudo guardar (Missing or insufficient permissions). Verifica que publicaste las reglas actualizadas de firestore.rules en Consola de Firebase → db-mcloud → Firestore Database → Reglas.'
         );
       } else {
         setFirestoreError(`No se pudo guardar: ${msg}`);
@@ -280,7 +432,7 @@ export default function App() {
     } finally {
       setSaving(false);
     }
-  }, [draft, selectedSongId, showToast, songs, user]);
+  }, [draft, handleDuplicateAsMyCopy, selectedSongId, showToast, songs, user]);
 
   // Keyboard shortcut Ctrl+S / Cmd+S to save
   useEffect(() => {
@@ -297,6 +449,11 @@ export default function App() {
   }, [handleSaveSong, user]);
 
   const handleDeleteSong = async (songId: string) => {
+    const target = songs.find((s) => s.id === songId);
+    if (target && !isSongOwner(target, user?.email)) {
+      showToast('Solo el autor puede eliminar su canción original.');
+      return;
+    }
     try {
       await deleteSong(songId);
       if (selectedSongId === songId) {
@@ -315,6 +472,10 @@ export default function App() {
   // Insert a Suno tag cleanly at the exact cursor position in the colored editor
   const insertTextAtCursor = useCallback(
     (snippet: string, feedbackLabel?: string, options?: { inline?: boolean }) => {
+      if (isForeignSong) {
+        showToast('Esta canción es de otro miembro de la familia. Pulsa "Editar como mi copia" para editarla.');
+        return;
+      }
       if (editorRef.current) {
         editorRef.current.insertAtCursor(snippet, options);
       } else {
@@ -328,7 +489,7 @@ export default function App() {
       setMobilePanel('none');
       showToast(feedbackLabel ? `Insertado: ${feedbackLabel}` : `Insertado: ${snippet}`);
     },
-    [draft.lyrics, showToast]
+    [draft.lyrics, isForeignSong, showToast]
   );
 
   const handleInsertTag = (tag: SunoTag) => {
@@ -369,15 +530,15 @@ export default function App() {
   }
 
   return (
-    <div className="h-screen flex flex-col bg-stone-50 overflow-hidden">
+    <div className="app-shell h-screen flex flex-col bg-stone-50 overflow-hidden">
       {/* Top Studio Header */}
-      <header className="h-14 bg-stone-900 text-white px-4 flex items-center justify-between gap-3 shrink-0 z-20">
+      <header className="app-header h-14 bg-stone-900 text-white px-4 flex items-center justify-between gap-3 shrink-0 z-20">
         <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={() => setMobilePanel(mobilePanel === 'songs' ? 'none' : 'songs')}
             className="lg:hidden p-2 rounded-xl hover:bg-white/10 text-stone-300 cursor-pointer"
-            title="Ver mis canciones"
+            title="Ver canciones"
           >
             <PanelLeft className="w-4 h-4" />
           </button>
@@ -428,33 +589,89 @@ export default function App() {
             Etiquetas
           </button>
 
-          <div className="hidden md:flex items-center gap-2 pl-2 ml-1 border-l border-white/10">
-            {user.photoURL ? (
-              <img
-                src={user.photoURL}
-                alt={user.displayName ?? 'Usuario'}
-                className="w-7 h-7 rounded-full border border-white/20"
-                referrerPolicy="no-referrer"
+          {/* Menú desplegable interactivo en la foto de perfil (Ajustes + Cerrar sesión) */}
+          <div ref={profileMenuRef} className="relative pl-2 ml-1 border-l border-white/10">
+            <button
+              type="button"
+              onClick={() => setProfileMenuOpen((open) => !open)}
+              aria-haspopup="menu"
+              aria-expanded={profileMenuOpen}
+              title="Cuenta, Ajustes y Salir"
+              className={`flex items-center gap-2 px-2 py-1 rounded-xl transition cursor-pointer ${
+                profileMenuOpen ? 'bg-white/15' : 'hover:bg-white/10'
+              }`}
+            >
+              {user.photoURL ? (
+                <img
+                  src={user.photoURL}
+                  alt={user.displayName ?? 'Usuario'}
+                  className="w-7 h-7 rounded-full border border-white/25 object-cover"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <div className="w-7 h-7 rounded-full bg-amber-500/20 text-amber-300 flex items-center justify-center text-xs font-bold border border-amber-400/30">
+                  {(user.displayName || user.email || 'U')[0].toUpperCase()}
+                </div>
+              )}
+              <div className="hidden md:block text-left leading-tight max-w-[150px]">
+                <p className="text-xs font-semibold truncate text-white">
+                  {user.displayName || 'David'}
+                </p>
+                <p className="text-[10px] text-stone-400 truncate">{user.email}</p>
+              </div>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-stone-300 transition-transform ${
+                  profileMenuOpen ? 'rotate-180 text-amber-300' : ''
+                }`}
               />
-            ) : (
-              <div className="w-7 h-7 rounded-full bg-amber-500/20 text-amber-300 flex items-center justify-center text-xs font-bold">
-                {(user.displayName || user.email || 'U')[0].toUpperCase()}
+            </button>
+
+            {profileMenuOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 mt-2 w-60 rounded-2xl bg-white border border-stone-200 shadow-2xl overflow-hidden z-50"
+              >
+                <div className="px-4 py-3 bg-stone-50 border-b border-stone-200/80">
+                  <p className="text-xs font-bold text-stone-900 truncate">
+                    {user.displayName || 'Usuario'}
+                  </p>
+                  <p className="text-[11px] text-stone-500 truncate font-mono">{user.email}</p>
+                </div>
+
+                <div className="p-1.5 space-y-0.5">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      setShowSettings(true);
+                    }}
+                    className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-stone-100 text-xs font-semibold text-stone-800 flex items-center gap-2.5 transition cursor-pointer"
+                  >
+                    <Settings className="w-4 h-4 text-amber-600 shrink-0" />
+                    <div>
+                      <p className="leading-tight">Ajustes / Settings</p>
+                      <p className="text-[10px] font-normal text-stone-500">
+                        Tema oscuro, fuente y tamaño de letra
+                      </p>
+                    </div>
+                  </button>
+
+                  <div className="my-1 border-t border-stone-200/80" />
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleSignOut}
+                    className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-rose-50 text-xs font-semibold text-rose-700 flex items-center gap-2.5 transition cursor-pointer"
+                  >
+                    <LogOut className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span>Cerrar sesión (Salir)</span>
+                  </button>
+                </div>
               </div>
             )}
-            <div className="text-right leading-tight max-w-[140px]">
-              <p className="text-xs font-semibold truncate">{user.displayName || 'David'}</p>
-              <p className="text-[10px] text-stone-400 truncate">{user.email}</p>
-            </div>
           </div>
-
-          <button
-            type="button"
-            onClick={handleSignOut}
-            className="p-2 rounded-xl hover:bg-white/10 text-stone-300 hover:text-white transition cursor-pointer"
-            title="Cerrar sesión"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
         </div>
       </header>
 
@@ -487,6 +704,7 @@ export default function App() {
           <SongSidebar
             songs={songs}
             selectedSongId={selectedSongId}
+            currentUserEmail={user.email ?? ''}
             onSelectSong={handleSelectSong}
             onNewSong={handleNewSong}
             onDeleteSong={handleDeleteSong}
@@ -502,6 +720,13 @@ export default function App() {
           saving={saving}
           hasUnsavedChanges={hasUnsavedChanges}
           isNewSong={selectedSongId === null}
+          isReadOnlyForeignSong={isForeignSong}
+          songAuthorName={selectedSong?.createdByName || ''}
+          songAuthorEmail={selectedSong?.createdByEmail || ''}
+          onDuplicateAsMyCopy={handleDuplicateAsMyCopy}
+          duplicatingCopy={duplicatingCopy}
+          lyricFontLabel={activeLyricFontMeta.label.split(' (')[0]}
+          lyricFontSize={preferences.lyricFontSize}
           userEmail={user.email ?? ''}
           editorRef={editorRef}
           allTags={allTags}
@@ -541,6 +766,15 @@ export default function App() {
 
       {/* Suno Guide Modal */}
       <SunoGuideModal isOpen={showGuide} onClose={() => setShowGuide(false)} />
+
+      {/* Settings Modal (Temas, Tipografía y Tamaño exclusivo de la letra) */}
+      <SettingsModal
+        isOpen={showSettings}
+        onClose={() => setShowSettings(false)}
+        preferences={preferences}
+        onChangePreferences={handleChangePreferences}
+        userEmail={user.email ?? ''}
+      />
 
       {/* Toast Notification */}
       {toast && (

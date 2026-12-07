@@ -20,7 +20,7 @@ export const SunoGuideModal: React.FC<SunoGuideModalProps> = ({ isOpen, onClose 
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-6 py-5 bg-stone-900 text-white flex items-center justify-between">
+        <div className="modal-dark-header px-6 py-5 bg-stone-900 text-white flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-amber-500 text-stone-950 flex items-center justify-center">
               <BookOpen className="w-5 h-5" />

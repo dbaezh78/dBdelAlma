@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Plus,
   Search,
@@ -8,13 +8,18 @@ import {
   FileText,
   Sparkles,
   CheckCircle2,
+  User as UserIcon,
+  Users,
 } from 'lucide-react';
 import type { Song, SongStatus } from '../types';
 import { normalizeForSearch } from '../utils/sunoInterpreter';
 
+type OwnershipFilter = 'todas' | 'mias' | 'familia';
+
 interface SongSidebarProps {
   songs: Song[];
   selectedSongId: string | null;
+  currentUserEmail: string;
   onSelectSong: (song: Song) => void;
   onNewSong: () => void;
   onDeleteSong: (songId: string) => void;
@@ -42,26 +47,65 @@ const STATUS_BADGE: Record<
   },
 };
 
+function isSameEmail(a: string | undefined, b: string | undefined): boolean {
+  if (!a || !b) return false;
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+function getShortAuthorName(song: Song): string {
+  const name = (song.createdByName || '').trim();
+  if (name) {
+    const parts = name.split(/\s+/);
+    return parts.slice(0, 2).join(' ');
+  }
+  if (song.createdByEmail) {
+    return song.createdByEmail.split('@')[0];
+  }
+  return 'Familia';
+}
+
 export const SongSidebar: React.FC<SongSidebarProps> = ({
   songs,
   selectedSongId,
+  currentUserEmail,
   onSelectSong,
   onNewSong,
   onDeleteSong,
   loading,
 }) => {
   const [search, setSearch] = useState('');
+  const [ownerFilter, setOwnerFilter] = useState<OwnershipFilter>('todas');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  const filteredSongs = songs.filter((song) => {
-    if (!search.trim()) return true;
+  const counts = useMemo(() => {
+    let mine = 0;
+    let family = 0;
+    for (const s of songs) {
+      if (isSameEmail(s.createdByEmail, currentUserEmail)) {
+        mine += 1;
+      } else {
+        family += 1;
+      }
+    }
+    return { all: songs.length, mine, family };
+  }, [songs, currentUserEmail]);
+
+  const filteredSongs = useMemo(() => {
     const q = normalizeForSearch(search);
-    return (
-      normalizeForSearch(song.title).includes(q) ||
-      normalizeForSearch(song.stylePrompt).includes(q) ||
-      normalizeForSearch(song.lyrics).includes(q)
-    );
-  });
+    return songs.filter((song) => {
+      const isMine = isSameEmail(song.createdByEmail, currentUserEmail);
+      if (ownerFilter === 'mias' && !isMine) return false;
+      if (ownerFilter === 'familia' && isMine) return false;
+      if (!q) return true;
+      return (
+        normalizeForSearch(song.title).includes(q) ||
+        normalizeForSearch(song.stylePrompt).includes(q) ||
+        normalizeForSearch(song.lyrics).includes(q) ||
+        normalizeForSearch(song.createdByName).includes(q) ||
+        normalizeForSearch(song.createdByEmail).includes(q)
+      );
+    });
+  }, [songs, currentUserEmail, ownerFilter, search]);
 
   const formatDate = (song: Song) => {
     if (!song.updatedAt) return 'Reciente';
@@ -81,9 +125,9 @@ export const SongSidebar: React.FC<SongSidebarProps> = ({
       <div className="p-4 border-b border-stone-200/80 space-y-3">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-sm font-bold text-stone-900">Mis Canciones</h2>
+            <h2 className="text-sm font-bold text-stone-900">Canciones</h2>
             <p className="text-[11px] text-stone-500">
-              {songs.length} {songs.length === 1 ? 'canción guardada' : 'canciones guardadas'}
+              {songs.length} {songs.length === 1 ? 'en el espacio familiar' : 'en el espacio familiar'}
             </p>
           </div>
           <button
@@ -101,9 +145,43 @@ export const SongSidebar: React.FC<SongSidebarProps> = ({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar canción o letra..."
+            placeholder="Buscar canción, letra o autor..."
             className="w-full pl-8 pr-3 py-2 text-xs bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 transition"
           />
+        </div>
+
+        {/* Filtro familiar: Todas / Mías / De la familia */}
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-stone-100 border border-stone-200/70">
+          {(
+            [
+              { id: 'todas', label: 'Todas', count: counts.all },
+              { id: 'mias', label: 'Mías', count: counts.mine },
+              { id: 'familia', label: 'Familia', count: counts.family },
+            ] as const
+          ).map((tab) => {
+            const active = ownerFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setOwnerFilter(tab.id)}
+                className={`px-1.5 py-1 rounded-lg text-[10.5px] font-bold transition cursor-pointer flex items-center justify-center gap-1 ${
+                  active
+                    ? 'bg-white text-stone-900 shadow-2xs'
+                    : 'text-stone-500 hover:text-stone-800'
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={`text-[9.5px] px-1 rounded-full ${
+                    active ? 'bg-amber-100 text-amber-900' : 'bg-stone-200/70 text-stone-500'
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -121,13 +199,17 @@ export const SongSidebar: React.FC<SongSidebarProps> = ({
             <p className="text-[11px] text-stone-400 leading-relaxed">
               {songs.length === 0
                 ? 'Empieza a escribir en el editor y haz clic en Guardar para verla aquí.'
-                : 'Prueba con otra palabra.'}
+                : ownerFilter === 'familia'
+                ? 'Aún no hay canciones de otros miembros de la familia.'
+                : 'Prueba con otra palabra o filtro.'}
             </p>
           </div>
         ) : (
           filteredSongs.map((song) => {
             const isSelected = song.id === selectedSongId;
             const status = STATUS_BADGE[song.status] ?? STATUS_BADGE.borrador;
+            const isMine = isSameEmail(song.createdByEmail, currentUserEmail);
+            const authorShort = getShortAuthorName(song);
 
             return (
               <div
@@ -147,48 +229,70 @@ export const SongSidebar: React.FC<SongSidebarProps> = ({
                   >
                     {song.title || 'Sin título'}
                   </h3>
-                  {confirmDeleteId === song.id ? (
-                    <div
-                      className="flex items-center gap-1 shrink-0"
-                      onClick={(e) => e.stopPropagation()}
-                    >
+                  {isMine &&
+                    (confirmDeleteId === song.id ? (
+                      <div
+                        className="flex items-center gap-1 shrink-0"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          onClick={() => {
+                            onDeleteSong(song.id);
+                            setConfirmDeleteId(null);
+                          }}
+                          className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-rose-600 text-white hover:bg-rose-700 cursor-pointer"
+                        >
+                          Borrar
+                        </button>
+                        <button
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-stone-200 text-stone-700 hover:bg-stone-300 cursor-pointer"
+                        >
+                          No
+                        </button>
+                      </div>
+                    ) : (
                       <button
-                        onClick={() => {
-                          onDeleteSong(song.id);
-                          setConfirmDeleteId(null);
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setConfirmDeleteId(song.id);
                         }}
-                        className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-rose-600 text-white hover:bg-rose-700 cursor-pointer"
+                        className="opacity-0 group-hover:opacity-100 p-1 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                        title="Eliminar canción"
                       >
-                        Borrar
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
-                      <button
-                        onClick={() => setConfirmDeleteId(null)}
-                        className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-stone-200 text-stone-700 hover:bg-stone-300 cursor-pointer"
-                      >
-                        No
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setConfirmDeleteId(song.id);
-                      }}
-                      className="opacity-0 group-hover:opacity-100 p-1 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                      title="Eliminar canción"
+                    ))}
+                </div>
+
+                {/* Etiqueta de autor / propietario */}
+                <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                  {isMine ? (
+                    <span
+                      className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/70"
+                      title={`Creada por ti (${song.createdByEmail})`}
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                      <UserIcon className="w-2.5 h-2.5" />
+                      Mía
+                    </span>
+                  ) : (
+                    <span
+                      className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-sky-50 text-[#007fb8] border border-sky-200/80 max-w-full"
+                      title={`Autor: ${song.createdByName || authorShort} (${song.createdByEmail}) — Solo lectura (puedes crear tu copia)`}
+                    >
+                      <Users className="w-2.5 h-2.5 shrink-0" />
+                      <span className="truncate">De {authorShort}</span>
+                    </span>
                   )}
                 </div>
 
                 {song.stylePrompt && (
-                  <p className="text-[11px] text-stone-500 line-clamp-1 mt-1 font-mono">
+                  <p className="text-[11px] text-stone-500 line-clamp-1 mt-1.5 font-mono">
                     {song.stylePrompt}
                   </p>
                 )}
 
-                <div className="flex items-center justify-between mt-2.5 gap-2">
+                <div className="flex items-center justify-between mt-2 gap-2">
                   <span
                     className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border ${status.className}`}
                   >

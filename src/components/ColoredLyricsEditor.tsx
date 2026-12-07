@@ -30,6 +30,7 @@ interface ColoredLyricsEditorProps {
   onClickCommentCloud?: (comment: StanzaComment) => void;
   placeholder?: string;
   minHeightClass?: string;
+  readOnly?: boolean;
 }
 
 function escapeHtml(str: string): string {
@@ -116,10 +117,11 @@ function buildHighlightedHtml(
 
     const token = match[0];
     if (token.startsWith('[')) {
-      // Todo lo que está entre [...] se colorea según su tipo y NUNCA se marca como error ortográfico
+      // Todo lo que está entre [...] se colorea según su tipo, mantiene tamaño fijo (.suno-metatag-token)
+      // y NUNCA se marca como error ortográfico
       const category = resolveTagCategory(token, tagMap);
       const cls = CATEGORY_META[category]?.editorTextClass ?? 'text-[#e06c28] italic';
-      result += `<span class="${cls}" spellcheck="false">${escapeHtml(token)}</span>`;
+      result += `<span class="suno-metatag-token ${cls}" spellcheck="false">${escapeHtml(token)}</span>`;
     } else {
       // En (coros / segunda voz) sí permitimos subrayar ortografía en español
       const innerHtml = renderPlainSegmentWithSpelling(
@@ -424,6 +426,7 @@ export const ColoredLyricsEditor = forwardRef<ColoredLyricsEditorHandle, Colored
       onClickCommentCloud,
       placeholder,
       minHeightClass = 'min-h-[380px]',
+      readOnly = false,
     },
     ref
   ) {
@@ -562,6 +565,7 @@ export const ColoredLyricsEditor = forwardRef<ColoredLyricsEditorHandle, Colored
           editorRef.current?.focus();
         },
         insertAtCursor: (snippet: string, options?: { inline?: boolean }) => {
+          if (readOnly) return;
           const el = editorRef.current;
           const current = value;
           const liveOffsets = el ? getSelectionOffsets(el) : null;
@@ -592,7 +596,7 @@ export const ColoredLyricsEditor = forwardRef<ColoredLyricsEditorHandle, Colored
           applyTextChange(nextValue, nextCursor);
         },
       }),
-      [applyTextChange, value]
+      [applyTextChange, readOnly, value]
     );
 
     const handleInput = () => {
@@ -689,7 +693,7 @@ export const ColoredLyricsEditor = forwardRef<ColoredLyricsEditorHandle, Colored
         {isEmpty && placeholder && (
           <div
             aria-hidden="true"
-            className="font-song pointer-events-none select-none absolute inset-0 pr-12 text-[17px] leading-8 text-stone-400 whitespace-pre-wrap"
+            className="font-song pointer-events-none select-none absolute inset-0 pr-12 text-[15px] leading-7 text-stone-400 whitespace-pre-wrap"
           >
             {placeholder}
           </div>
@@ -697,24 +701,27 @@ export const ColoredLyricsEditor = forwardRef<ColoredLyricsEditorHandle, Colored
 
         <div
           ref={editorRef}
-          contentEditable
+          contentEditable={!readOnly}
           suppressContentEditableWarning
           role="textbox"
           aria-multiline="true"
+          aria-readonly={readOnly || undefined}
           aria-label="Editor de letra y etiquetas para Suno"
           spellCheck={false}
-          onInput={handleInput}
-          onKeyDown={handleKeyDown}
-          onPaste={handlePaste}
+          onInput={readOnly ? undefined : handleInput}
+          onKeyDown={readOnly ? undefined : handleKeyDown}
+          onPaste={readOnly ? undefined : handlePaste}
           onBlur={captureSelection}
           onCompositionStart={() => {
             isComposingRef.current = true;
           }}
           onCompositionEnd={() => {
             isComposingRef.current = false;
-            handleInput();
+            if (!readOnly) handleInput();
           }}
-          className={`font-song w-full ${minHeightClass} text-[17px] leading-8 text-stone-950 whitespace-pre-wrap break-words focus:outline-none caret-stone-900`}
+          className={`lyric-editor-canvas w-full ${minHeightClass} text-stone-950 whitespace-pre-wrap break-words focus:outline-none caret-stone-900 ${
+            readOnly ? 'cursor-default select-text' : ''
+          }`}
         />
 
         {/* Columna derecha de nubecitas de comentarios */}

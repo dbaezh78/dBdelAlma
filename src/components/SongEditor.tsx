@@ -27,6 +27,8 @@ import {
   Loader2,
   CheckCheck,
   Ban,
+  Lock,
+  Users,
 } from 'lucide-react';
 import type { SongDraft, SongStatus, StanzaComment, SunoTag, SunoTagCategory } from '../types';
 import { CATEGORY_META, STYLE_PRESETS } from '../data/sunoCatalog';
@@ -66,6 +68,13 @@ interface SongEditorProps {
   saving: boolean;
   hasUnsavedChanges: boolean;
   isNewSong: boolean;
+  isReadOnlyForeignSong?: boolean;
+  songAuthorName?: string;
+  songAuthorEmail?: string;
+  onDuplicateAsMyCopy?: () => Promise<void>;
+  duplicatingCopy?: boolean;
+  lyricFontLabel?: string;
+  lyricFontSize?: number;
   userEmail: string;
   editorRef: React.RefObject<ColoredLyricsEditorHandle | null>;
   allTags: SunoTag[];
@@ -119,6 +128,13 @@ export const SongEditor: React.FC<SongEditorProps> = ({
   saving,
   hasUnsavedChanges,
   isNewSong,
+  isReadOnlyForeignSong = false,
+  songAuthorName = '',
+  songAuthorEmail = '',
+  onDuplicateAsMyCopy,
+  duplicatingCopy = false,
+  lyricFontLabel = 'MV Boli',
+  lyricFontSize = 17,
   userEmail,
   editorRef,
   allTags,
@@ -519,7 +535,7 @@ export const SongEditor: React.FC<SongEditorProps> = ({
           inferCategory(part.slice(1, -1).trim());
         const cls = CATEGORY_META[cat]?.editorTextClass ?? 'text-[#e06c28] italic';
         return (
-          <span key={idx} className={cls}>
+          <span key={idx} className={`suno-metatag-token ${cls}`}>
             {part}
           </span>
         );
@@ -543,15 +559,20 @@ export const SongEditor: React.FC<SongEditorProps> = ({
           <input
             type="text"
             value={draft.title}
-            onChange={(e) => onChange({ ...draft, title: e.target.value })}
+            readOnly={isReadOnlyForeignSong}
+            onChange={(e) => {
+              if (isReadOnlyForeignSong) return;
+              onChange({ ...draft, title: e.target.value });
+            }}
             placeholder="Título de tu canción..."
-            className="text-lg font-extrabold text-stone-900 bg-transparent border-b-2 border-transparent hover:border-stone-200 focus:border-amber-500 focus:outline-none py-0.5 flex-1 min-w-0 placeholder:text-stone-400 transition"
+            className="text-lg font-extrabold text-stone-900 bg-transparent border-b-2 border-transparent hover:border-stone-200 focus:border-amber-500 focus:outline-none py-0.5 flex-1 min-w-0 placeholder:text-stone-400 transition read-only:cursor-default"
           />
 
           <select
             value={draft.status}
+            disabled={isReadOnlyForeignSong}
             onChange={(e) => onChange({ ...draft, status: e.target.value as SongStatus })}
-            className="text-xs font-semibold px-2.5 py-1.5 rounded-xl border border-stone-200 bg-stone-50 text-stone-700 focus:outline-none focus:ring-2 focus:ring-amber-500/30 cursor-pointer"
+            className="text-xs font-semibold px-2.5 py-1.5 rounded-xl border border-stone-200 bg-stone-50 text-stone-700 focus:outline-none focus:ring-2 focus:ring-amber-500/30 cursor-pointer disabled:opacity-70 disabled:cursor-default"
           >
             <option value="borrador">Borrador</option>
             <option value="en_suno">En Suno</option>
@@ -580,25 +601,76 @@ export const SongEditor: React.FC<SongEditorProps> = ({
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={onSave}
-            disabled={saving}
-            className={`px-4 py-2 rounded-xl text-xs font-bold shadow-xs transition flex items-center gap-1.5 cursor-pointer ${
-              hasUnsavedChanges || isNewSong
-                ? 'bg-amber-600 hover:bg-amber-700 text-white'
-                : 'bg-stone-900 hover:bg-stone-800 text-white'
-            }`}
-          >
-            <Save className="w-3.5 h-3.5" />
-            {saving
-              ? 'Guardando...'
-              : hasUnsavedChanges || isNewSong
-              ? 'Guardar canción'
-              : 'Guardado'}
-          </button>
+          {isReadOnlyForeignSong ? (
+            <button
+              type="button"
+              onClick={onDuplicateAsMyCopy}
+              disabled={duplicatingCopy || saving}
+              className="px-4 py-2 rounded-xl text-xs font-bold shadow-xs transition flex items-center gap-1.5 cursor-pointer bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white"
+              title="Crea tu propia copia editable sin modificar el original del autor"
+            >
+              <CopyPlus className="w-3.5 h-3.5" />
+              {duplicatingCopy ? 'Creando copia...' : 'Editar como mi copia'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onSave}
+              disabled={saving}
+              className={`px-4 py-2 rounded-xl text-xs font-bold shadow-xs transition flex items-center gap-1.5 cursor-pointer ${
+                hasUnsavedChanges || isNewSong
+                  ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                  : 'bg-stone-900 hover:bg-stone-800 text-white'
+              }`}
+            >
+              <Save className="w-3.5 h-3.5" />
+              {saving
+                ? 'Guardando...'
+                : hasUnsavedChanges || isNewSong
+                ? 'Guardar canción'
+                : 'Guardado'}
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Banner de protección cuando se visualiza la canción de otro miembro de la familia */}
+      {isReadOnlyForeignSong && (
+        <div className="bg-sky-50 border-b border-sky-200 px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-7 h-7 rounded-lg bg-sky-100 border border-sky-200 text-[#007fb8] flex items-center justify-center shrink-0">
+              <Lock className="w-3.5 h-3.5" />
+            </span>
+            <div className="text-xs leading-snug min-w-0">
+              <p className="font-bold text-stone-900 flex items-center gap-1.5 flex-wrap">
+                <Users className="w-3.5 h-3.5 text-[#0095d5] shrink-0" />
+                <span>
+                  Canción de {songAuthorName || songAuthorEmail || 'otro miembro de la familia'}
+                </span>
+                {songAuthorEmail && (
+                  <span className="font-mono text-[10.5px] font-normal text-stone-500">
+                    ({songAuthorEmail})
+                  </span>
+                )}
+              </p>
+              <p className="text-[11px] text-stone-600">
+                Modo solo lectura para proteger la versión original. Haz clic en{' '}
+                <strong>Editar como mi copia</strong> para crear tu propia versión editable.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onDuplicateAsMyCopy}
+            disabled={duplicatingCopy || saving}
+            className="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-xs font-bold shadow-xs transition flex items-center gap-1.5 shrink-0 cursor-pointer"
+          >
+            <CopyPlus className="w-3.5 h-3.5" />
+            {duplicatingCopy ? 'Creando copia...' : 'Editar como mi copia'}
+          </button>
+        </div>
+      )}
 
       {/* Scrollable Document Area */}
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-4">
@@ -622,19 +694,21 @@ export const SongEditor: React.FC<SongEditorProps> = ({
               </div>
 
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowStylePresets((v) => !v)}
-                  className="text-[11px] font-semibold px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 transition flex items-center gap-1 cursor-pointer"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  Elegir en español
-                  {showStylePresets ? (
-                    <ChevronUp className="w-3.5 h-3.5" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  )}
-                </button>
+                {!isReadOnlyForeignSong && (
+                  <button
+                    type="button"
+                    onClick={() => setShowStylePresets((v) => !v)}
+                    className="text-[11px] font-semibold px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 transition flex items-center gap-1 cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Elegir en español
+                    {showStylePresets ? (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => copyToClipboard(draft.stylePrompt, 'style')}
@@ -685,9 +759,13 @@ export const SongEditor: React.FC<SongEditorProps> = ({
               <textarea
                 rows={2}
                 value={draft.stylePrompt}
-                onChange={(e) => onChange({ ...draft, stylePrompt: e.target.value })}
+                readOnly={isReadOnlyForeignSong}
+                onChange={(e) => {
+                  if (isReadOnlyForeignSong) return;
+                  onChange({ ...draft, stylePrompt: e.target.value });
+                }}
                 placeholder="Ej: Traditional Dominican Bachata, warm requinto guitar, crisp bongo, metallic güira, velvety Dominican tenor vocal, 120 BPM"
-                className="w-full px-3.5 py-2.5 text-xs font-mono bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 focus:bg-white transition"
+                className="w-full px-3.5 py-2.5 text-xs font-mono bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 focus:bg-white transition read-only:opacity-85 read-only:cursor-default"
               />
               <div className="flex items-center justify-between text-[11px] text-stone-400">
                 <span>
@@ -729,7 +807,11 @@ export const SongEditor: React.FC<SongEditorProps> = ({
                     <input
                       type="text"
                       value={draft.excludeStyles}
-                      onChange={(e) => onChange({ ...draft, excludeStyles: e.target.value })}
+                      readOnly={isReadOnlyForeignSong}
+                      onChange={(e) => {
+                        if (isReadOnlyForeignSong) return;
+                        onChange({ ...draft, excludeStyles: e.target.value });
+                      }}
                       placeholder="Ej: autotune, fast rap, heavy metal, female vocal"
                       className="w-full px-3 py-2 text-xs font-mono bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/30"
                     />
@@ -742,7 +824,11 @@ export const SongEditor: React.FC<SongEditorProps> = ({
                       <input
                         type="url"
                         value={draft.sunoUrl}
-                        onChange={(e) => onChange({ ...draft, sunoUrl: e.target.value })}
+                        readOnly={isReadOnlyForeignSong}
+                        onChange={(e) => {
+                          if (isReadOnlyForeignSong) return;
+                          onChange({ ...draft, sunoUrl: e.target.value });
+                        }}
                         placeholder="https://suno.com/song/..."
                         className="flex-1 px-3 py-2 text-xs bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/30"
                       />
@@ -766,7 +852,11 @@ export const SongEditor: React.FC<SongEditorProps> = ({
                     <textarea
                       rows={2}
                       value={draft.notes}
-                      onChange={(e) => onChange({ ...draft, notes: e.target.value })}
+                      readOnly={isReadOnlyForeignSong}
+                      onChange={(e) => {
+                        if (isReadOnlyForeignSong) return;
+                        onChange({ ...draft, notes: e.target.value });
+                      }}
                       placeholder="Anota aquí ideas, dedicatoria, qué versión de Suno te gustó más..."
                       className="w-full px-3 py-2 text-xs bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/30"
                     />
@@ -823,7 +913,7 @@ export const SongEditor: React.FC<SongEditorProps> = ({
                   </button>
                 </div>
 
-                {viewMode !== 'annotated' && (
+                {viewMode !== 'annotated' && !isReadOnlyForeignSong && (
                   <>
                     <button
                       type="button"
@@ -853,53 +943,55 @@ export const SongEditor: React.FC<SongEditorProps> = ({
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <button
-                  type="button"
-                  onClick={handleRunSpellCheck}
-                  disabled={spellChecking || !draft.lyrics.trim()}
-                  className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg border transition flex items-center gap-1.5 cursor-pointer disabled:opacity-45 ${
-                    isSpellUpToDate && visibleSpellIssues.length > 0
-                      ? 'bg-rose-50 hover:bg-rose-100 border-rose-300 text-rose-800'
-                      : isSpellUpToDate && visibleSpellIssues.length === 0
-                      ? 'bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-800'
-                      : 'bg-white hover:bg-rose-50/70 border-stone-200 hover:border-rose-300 text-stone-700'
-                  }`}
-                  title="Revisa ortografía y tildes en español ignorando todo lo que está entre [corchetes]"
-                >
-                  {spellChecking ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-rose-600" />
-                      Revisando ES...
-                    </>
-                  ) : isSpellUpToDate && visibleSpellIssues.length > 0 ? (
-                    <>
-                      <SpellCheck className="w-3.5 h-3.5 text-rose-600" />
-                      Ortografía ES ({visibleSpellIssues.length})
-                    </>
-                  ) : isSpellUpToDate && visibleSpellIssues.length === 0 ? (
-                    <>
-                      <SpellCheck className="w-3.5 h-3.5 text-emerald-600" />
-                      Ortografía OK ✓
-                    </>
-                  ) : (
-                    <>
-                      <SpellCheck className="w-3.5 h-3.5 text-rose-600" />
-                      Revisar español
-                    </>
-                  )}
-                </button>
+              {!isReadOnlyForeignSong && (
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={handleRunSpellCheck}
+                    disabled={spellChecking || !draft.lyrics.trim()}
+                    className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg border transition flex items-center gap-1.5 cursor-pointer disabled:opacity-45 ${
+                      isSpellUpToDate && visibleSpellIssues.length > 0
+                        ? 'bg-rose-50 hover:bg-rose-100 border-rose-300 text-rose-800'
+                        : isSpellUpToDate && visibleSpellIssues.length === 0
+                        ? 'bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-800'
+                        : 'bg-white hover:bg-rose-50/70 border-stone-200 hover:border-rose-300 text-stone-700'
+                    }`}
+                    title="Revisa ortografía y tildes en español ignorando todo lo que está entre [corchetes]"
+                  >
+                    {spellChecking ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-rose-600" />
+                        Revisando ES...
+                      </>
+                    ) : isSpellUpToDate && visibleSpellIssues.length > 0 ? (
+                      <>
+                        <SpellCheck className="w-3.5 h-3.5 text-rose-600" />
+                        Ortografía ES ({visibleSpellIssues.length})
+                      </>
+                    ) : isSpellUpToDate && visibleSpellIssues.length === 0 ? (
+                      <>
+                        <SpellCheck className="w-3.5 h-3.5 text-emerald-600" />
+                        Ortografía OK ✓
+                      </>
+                    ) : (
+                      <>
+                        <SpellCheck className="w-3.5 h-3.5 text-rose-600" />
+                        Revisar español
+                      </>
+                    )}
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={handleLoadTemplate}
-                  className="text-[11px] font-semibold text-amber-800 hover:text-amber-950 flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-amber-100/70 transition cursor-pointer"
-                  title="Carga una canción de ejemplo con tus colores y secciones"
-                >
-                  <Wand2 className="w-3.5 h-3.5" />
-                  Plantilla de ejemplo
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={handleLoadTemplate}
+                    className="text-[11px] font-semibold text-amber-800 hover:text-amber-950 flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-amber-100/70 transition cursor-pointer"
+                    title="Carga una canción de ejemplo con tus colores y secciones"
+                  >
+                    <Wand2 className="w-3.5 h-3.5" />
+                    Plantilla de ejemplo
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Panel del Corrector Ortográfico en Español (ignora todo lo que está entre [...]) */}
@@ -1039,7 +1131,9 @@ export const SongEditor: React.FC<SongEditorProps> = ({
                 <span className="text-[#e06c28] italic">[Voz / Dirección]</span>
                 <span className="text-emerald-700 italic font-medium">[Instrumentos]</span>
                 <span className="text-violet-700 font-medium">[pause / beat rest]</span>
-                <span className="font-song text-stone-950 text-xs">Letra (MV Boli)</span>
+                <span className="font-song text-stone-950 text-xs">
+                  Letra ({lyricFontLabel} • {lyricFontSize}px)
+                </span>
               </div>
 
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-50 border border-sky-200/80 text-[#007fb8] font-medium">
@@ -1093,27 +1187,29 @@ export const SongEditor: React.FC<SongEditorProps> = ({
                       );
                     })}
 
-                    <button
-                      type="button"
-                      onClick={() => setShowAddSectionPicker((v) => !v)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border border-dashed transition flex items-center gap-1 cursor-pointer ${
-                        showAddSectionPicker
-                          ? 'bg-stone-900 text-white border-stone-900'
-                          : 'bg-white text-stone-700 border-stone-300 hover:border-amber-500 hover:text-amber-800 hover:bg-amber-50/50'
-                      }`}
-                    >
-                      {showAddSectionPicker ? (
-                        <>
-                          <X className="w-3.5 h-3.5" />
-                          Cerrar
-                        </>
-                      ) : (
-                        <>
-                          <Plus className="w-3.5 h-3.5" />
-                          Agregar sección
-                        </>
-                      )}
-                    </button>
+                    {!isReadOnlyForeignSong && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAddSectionPicker((v) => !v)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border border-dashed transition flex items-center gap-1 cursor-pointer ${
+                          showAddSectionPicker
+                            ? 'bg-stone-900 text-white border-stone-900'
+                            : 'bg-white text-stone-700 border-stone-300 hover:border-amber-500 hover:text-amber-800 hover:bg-amber-50/50'
+                        }`}
+                      >
+                        {showAddSectionPicker ? (
+                          <>
+                            <X className="w-3.5 h-3.5" />
+                            Cerrar
+                          </>
+                        ) : (
+                          <>
+                            <Plus className="w-3.5 h-3.5" />
+                            Agregar sección
+                          </>
+                        )}
+                      </button>
+                    )}
                   </div>
 
                   {/* Picker para agregar Verso 1..9, Pre-Coro, Coro, Puente, etc. */}
@@ -1256,61 +1352,63 @@ export const SongEditor: React.FC<SongEditorProps> = ({
                         ))}
                       </div>
 
-                      <div className="flex items-center gap-1">
-                        {activeSectionHeaderComments.length === 0 && (
+                      {!isReadOnlyForeignSong && (
+                        <div className="flex items-center gap-1">
+                          {activeSectionHeaderComments.length === 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openCreateComment(
+                                  activeSection.startLine,
+                                  activeSection.header || activeSection.labelEs,
+                                  activeSection.header ||
+                                    activeSection.body.split('\n')[0] ||
+                                    activeSection.labelEs
+                                )
+                              }
+                              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-[#007fb8] hover:bg-sky-50 border border-transparent hover:border-sky-200 transition flex items-center gap-1 cursor-pointer"
+                              title="Agregar nubecita de comentario a esta sección"
+                            >
+                              <Cloud className="w-3.5 h-3.5" />
+                              Comentar
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={() =>
-                              openCreateComment(
-                                activeSection.startLine,
-                                activeSection.header || activeSection.labelEs,
-                                activeSection.header ||
-                                  activeSection.body.split('\n')[0] ||
-                                  activeSection.labelEs
-                              )
-                            }
-                            className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-[#007fb8] hover:bg-sky-50 border border-transparent hover:border-sky-200 transition flex items-center gap-1 cursor-pointer"
-                            title="Agregar nubecita de comentario a esta sección"
+                            onClick={() => handleMoveSection(activeSection.index, -1)}
+                            disabled={activeSection.index === 0}
+                            className="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-stone-100 disabled:opacity-30 transition cursor-pointer"
+                            title="Mover sección hacia arriba"
                           >
-                            <Cloud className="w-3.5 h-3.5" />
-                            Comentar
+                            <ArrowUp className="w-3.5 h-3.5" />
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => handleMoveSection(activeSection.index, -1)}
-                          disabled={activeSection.index === 0}
-                          className="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-stone-100 disabled:opacity-30 transition cursor-pointer"
-                          title="Mover sección hacia arriba"
-                        >
-                          <ArrowUp className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleMoveSection(activeSection.index, 1)}
-                          disabled={activeSection.index === sections.length - 1}
-                          className="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-stone-100 disabled:opacity-30 transition cursor-pointer"
-                          title="Mover sección hacia abajo"
-                        >
-                          <ArrowDown className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDuplicateSection(activeSection.index)}
-                          className="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-stone-100 transition cursor-pointer"
-                          title="Duplicar esta sección (ej. repetir el Coro)"
-                        >
-                          <CopyPlus className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteSection(activeSection.index)}
-                          className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                          title="Eliminar esta sección"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                          <button
+                            type="button"
+                            onClick={() => handleMoveSection(activeSection.index, 1)}
+                            disabled={activeSection.index === sections.length - 1}
+                            className="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-stone-100 disabled:opacity-30 transition cursor-pointer"
+                            title="Mover sección hacia abajo"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDuplicateSection(activeSection.index)}
+                            className="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-stone-100 transition cursor-pointer"
+                            title="Duplicar esta sección (ej. repetir el Coro)"
+                          >
+                            <CopyPlus className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSection(activeSection.index)}
+                            className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                            title="Eliminar esta sección"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
                     </div>
 
                     {/* Focused Section Editor (MV Boli + live colors + nubecitas) */}
@@ -1325,11 +1423,15 @@ export const SongEditor: React.FC<SongEditorProps> = ({
                         spellIssues={activeSectionSpellIssues}
                         activeCommentId={commentModal?.commentId ?? null}
                         minHeightClass="min-h-[260px]"
-                        onAltRightClickLine={(info) =>
-                          handleAltRightClickLine({
-                            ...info,
-                            lineIndex: activeSection.bodyStartLine + info.lineIndex,
-                          })
+                        readOnly={isReadOnlyForeignSong}
+                        onAltRightClickLine={
+                          isReadOnlyForeignSong
+                            ? undefined
+                            : (info) =>
+                                handleAltRightClickLine({
+                                  ...info,
+                                  lineIndex: activeSection.bodyStartLine + info.lineIndex,
+                                })
                         }
                         onClickCommentCloud={openViewComment}
                         placeholder={`Escribe aquí todo lo de ${activeSection.labelEs}...\n\nPuedes hacer clic en el panel derecho para insertar etiquetas de voz, guitarra, bongó o pausas justo aquí.`}
@@ -1417,7 +1519,8 @@ export const SongEditor: React.FC<SongEditorProps> = ({
                     comments={draft.stanzaComments}
                     spellIssues={visibleSpellIssues}
                     activeCommentId={commentModal?.commentId ?? null}
-                    onAltRightClickLine={handleAltRightClickLine}
+                    readOnly={isReadOnlyForeignSong}
+                    onAltRightClickLine={isReadOnlyForeignSong ? undefined : handleAltRightClickLine}
                     onClickCommentCloud={openViewComment}
                     placeholder={`Escribe tu canción completa libremente aquí en español...\n\nLas etiquetas se colorean automáticamente mientras escribes o pegas de Gemini:\n[Verse 1] en azul negrita\n[Crystal-clear, velvety Dominican tenor vocal...] en naranja cursiva\n[pause] y [beat rest] en morado, y tu letra en negro.\n\nUsa Alt + Clic derecho sobre cualquier estrofa para agregar una nubecita de comentario.`}
                   />
@@ -1427,7 +1530,7 @@ export const SongEditor: React.FC<SongEditorProps> = ({
 
             {/* ==================== MODE 3: VISTA CON SENTIDO ==================== */}
             {viewMode === 'annotated' && (
-              <div className="p-5 sm:p-7 min-h-[380px] space-y-2 text-[17px] leading-8">
+              <div className="p-5 sm:p-7 min-h-[380px] space-y-2">
                 {!draft.lyrics.trim() ? (
                   <p className="text-sm text-stone-400 italic">
                     Aún no has escrito letra. Cambia a "Por secciones" o "Canción completa" para
@@ -1526,7 +1629,7 @@ export const SongEditor: React.FC<SongEditorProps> = ({
                         }}
                         className="flex items-start justify-between gap-3"
                       >
-                        <p className="font-song text-stone-950 whitespace-pre-wrap flex-1">
+                        <p className="lyric-editor-canvas text-stone-950 whitespace-pre-wrap flex-1">
                           {renderColoredInlineLine(line)}
                         </p>
                         {lineComments.length > 0 && (
@@ -1680,11 +1783,18 @@ export const SongEditor: React.FC<SongEditorProps> = ({
       <CloudCommentModal
         state={commentModal}
         onClose={() => setCommentModal(null)}
-        onSwitchToEdit={() =>
-          setCommentModal((prev) => (prev ? { ...prev, mode: 'edit' } : null))
-        }
-        onSubmit={handleSubmitComment}
-        onDelete={handleDeleteComment}
+        onSwitchToEdit={() => {
+          if (isReadOnlyForeignSong) return;
+          setCommentModal((prev) => (prev ? { ...prev, mode: 'edit' } : null));
+        }}
+        onSubmit={(text) => {
+          if (isReadOnlyForeignSong) return;
+          handleSubmitComment(text);
+        }}
+        onDelete={(commentId) => {
+          if (isReadOnlyForeignSong) return;
+          handleDeleteComment(commentId);
+        }}
       />
     </main>
   );

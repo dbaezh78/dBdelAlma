@@ -73,3 +73,19 @@ export type SongDraft = Omit<
   Song,
   'id' | 'createdByEmail' | 'createdByName' | 'updatedByEmail' | 'createdAt' | 'updatedAt'
 >;
+
+export type AppThemeId = 'light' | 'dark' | 'midnight' | 'sepia';
+
+export type LyricFontId =
+  | 'mvboli'
+  | 'inter'
+  | 'georgia'
+  | 'playfair'
+  | 'jetbrains'
+  | 'caveat';
+
+export interface UserPreferences {
+  theme: AppThemeId;
+  lyricFont: LyricFontId;
+  lyricFontSize: number; // 12..32 px (solo aplica a la letra cantada)
+}

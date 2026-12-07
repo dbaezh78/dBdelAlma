@@ -18,7 +18,14 @@ rules_version = '2';
 //       * dbaezh78@gmail.com
 //       * jdbaezh@gmail.com
 //       * djbaez.bd@gmail.com
-//   - /dBdelAlma/workspace/** is collaborative across whitelisted family members.
+//   - /dBdelAlma/workspace/songs/{songId}: all whitelisted family members can
+//     read all songs and create new songs (or editable copies under their own
+//     email), while update and delete are strictly restricted to the song's
+//     original owner (`createdByEmail`).
+//   - /dBdelAlma/workspace/customTags/{tagId}: collaborative across whitelisted
+//     family members.
+//   - /dBdelAlma/workspace/userPreferences/{userId}: strictly owner-scoped per
+//     authenticated `uid` within the whitelisted family members.
 //   - /video_projects/{projectId} and /video_projects/{projectId}/media_chunks/{chunkId}
 //     are restricted to whitelisted family members and strictly owner-scoped
 //     per authenticated `uid`.
@@ -30,6 +37,8 @@ rules_version = '2';
 //
 // Collection: /dBdelAlma/workspace/songs/{songId}
 // Document ID: Auto-generated or custom ID (1..128 chars)
+// Owner-protected family collaboration: all whitelisted family members can read
+// and create songs; only the song's owner (`createdByEmail`) can update or delete.
 // Fields:
 //   - title: string (required, 1..200 chars) - Song title
 //   - stylePrompt: string (required, 0..1500 chars) - English style prompt for Suno
@@ -65,6 +74,17 @@ rules_version = '2';
 //   - createdByEmail: string (required, valid email <=254 chars, must equal caller email on create, immutable)
 //   - createdAt: timestamp (required, near request.time on create, immutable)
 //   - updatedAt: timestamp (required, near request.time on create and update)
+//
+// Collection: /dBdelAlma/workspace/userPreferences/{userId}
+// Document ID: Authenticated user's Firebase UID (`request.auth.uid`)
+// Strictly owner-scoped (`uid == userId`) within whitelisted family members.
+// Fields (all required; no extraneous fields allowed):
+//   - uid: string (required, equals request.auth.uid, immutable)
+//   - email: string (required, case-insensitively equals request.auth.token.email, immutable)
+//   - theme: string (required, enum: 'light' | 'dark' | 'midnight' | 'sepia')
+//   - lyricFont: string (required, enum: 'mvboli' | 'inter' | 'georgia' | 'playfair' | 'jetbrains' | 'caveat')
+//   - lyricFontSize: int (required, range 12..32)
+//   - updatedAt: timestamp (required)
 //
 // Collection: /video_projects/{projectId}
 // Document ID: Custom or auto-generated project ID (1..128 chars)
@@ -134,6 +154,13 @@ service cloud.firestore {
     // Check if user owns a user-scoped resource (standard utility)
     function isOwner(userId) {
       return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check if the authenticated caller is the original owner of a song document
+    function isSongOwner() {
+      return 'createdByEmail' in resource.data &&
+             resource.data.createdByEmail is string &&
+             resource.data.createdByEmail.lower() == request.auth.token.email.lower();
     }
 
     // Verify UID hasn't been tampered with on create (standard utility)
@@ -435,6 +462,32 @@ service cloud.firestore {
       ]);
     }
 
+    function isValidUserPreferences(data) {
+      let allowedFields = [
+        'uid',
+        'email',
+        'theme',
+        'lyricFont',
+        'lyricFontSize',
+        'updatedAt'
+      ];
+      let keys = data.keys();
+      return keys.hasAll(allowedFields) &&
+             keys.hasOnly(allowedFields) &&
+             data.uid is string &&
+             data.uid == request.auth.uid &&
+             data.email is string &&
+             data.email.lower() == request.auth.token.email.lower() &&
+             data.theme is string &&
+             data.theme in ['light', 'dark', 'midnight', 'sepia'] &&
+             data.lyricFont is string &&
+             data.lyricFont in ['mvboli', 'inter', 'georgia', 'playfair', 'jetbrains', 'caveat'] &&
+             data.lyricFontSize is int &&
+             data.lyricFontSize >= 12 &&
+             data.lyricFontSize <= 32 &&
+             data.updatedAt is timestamp;
+    }
+
     // Lightweight settings map validator: bounds map key count against DoS/bloat
     // and validates core settings fields inline to stay far below Firestore's
     // 1,000-expression per-request hard limit.
@@ -547,7 +600,9 @@ service cloud.firestore {
       allow read: if isAllowedFamilyMember();
       allow write: if false;
 
-      // Collaborative family song workspace
+      // Owner-protected family song workspace:
+      // all 3 whitelisted family members can read and create songs (or copies),
+      // while updates and deletions are strictly restricted to the song owner.
       match /songs/{songId} {
         allow read: if isAllowedFamilyMember();
         allow create: if isAllowedFamilyMember() &&
@@ -555,9 +610,11 @@ service cloud.firestore {
                          isValidSong(request.resource.data) &&
                          isValidSongCreate(request.resource.data);
         allow update: if isAllowedFamilyMember() &&
+                         isSongOwner() &&
                          isValidSong(request.resource.data) &&
                          isValidSongUpdate();
-        allow delete: if isAllowedFamilyMember();
+        allow delete: if isAllowedFamilyMember() &&
+                         isSongOwner();
       }
 
       // Collaborative custom Suno metatag library
@@ -571,6 +628,19 @@ service cloud.firestore {
                          isValidCustomTag(request.resource.data) &&
                          isValidCustomTagUpdate();
         allow delete: if isAllowedFamilyMember();
+      }
+
+      // Per-user UI & typography preferences (strictly owner-scoped)
+      match /userPreferences/{userId} {
+        allow read: if isAllowedFamilyMember() && isOwner(userId);
+        allow create: if isAllowedFamilyMember() &&
+                         isOwner(userId) &&
+                         isValidUserPreferences(request.resource.data);
+        allow update: if isAllowedFamilyMember() &&
+                         isOwner(userId) &&
+                         isValidUserPreferences(request.resource.data) &&
+                         areImmutableFieldsUnchanged(['uid', 'email']);
+        allow delete: if isAllowedFamilyMember() && isOwner(userId);
       }
     }
 
