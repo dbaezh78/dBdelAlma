@@ -242,6 +242,8 @@ function sanitizeSettingsForFirestore(s) {
     songTitle: cleanStr(s.songTitle, 200),
     titleFont: cleanStr(s.titleFont || 'Montserrat', 120, 'Montserrat') || 'Montserrat',
     titleSize: clampNum(s.titleSize, 40, 400, 100),
+    titlePosX: clampNum(s.titlePosX, -100, 100, 0),
+    titlePosY: clampNum(s.titlePosY, -100, 100, 0),
     titleVisualStyle: validTitleStyles.includes(s.titleVisualStyle) ? s.titleVisualStyle : 'classic',
     titleFillColor: cleanStr(s.titleFillColor || '#ffffff', 16, '#ffffff'),
     titleStrokeColor: cleanStr(s.titleStrokeColor || '#000000', 16, '#000000'),

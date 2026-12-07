@@ -190,6 +190,8 @@
     songTitle: 'Mi Canción del Alma',
     titleFont: 'Montserrat',
     titleSize: 100, // 40..400 (%)
+    titlePosX: 0, // -100..100 (%)
+    titlePosY: 0, // -100..100 (%)
     titleVisualStyle: 'classic', // 'classic' | 'gold3d' | 'silver3d' | 'custom3d'
     titleFillColor: '#ffffff',
     titleStrokeColor: '#000000',
@@ -373,6 +375,10 @@
     titleFontPicker: document.getElementById('titleFontPicker'),
     titleSizeSlider: document.getElementById('titleSizeSlider'),
     titleSizeVal: document.getElementById('titleSizeVal'),
+    titlePosXSlider: document.getElementById('titlePosXSlider'),
+    titlePosXVal: document.getElementById('titlePosXVal'),
+    titlePosYSlider: document.getElementById('titlePosYSlider'),
+    titlePosYVal: document.getElementById('titlePosYVal'),
     titleVisualStyleSelect: document.getElementById('titleVisualStyleSelect'),
     titleFillColorInput: document.getElementById('titleFillColorInput'),
     titleFillColorHex: document.getElementById('titleFillColorHex'),
@@ -575,6 +581,10 @@
       ? state.titleExitEffect
       : 'fade';
     if (els.titleVisualStyleSelect) els.titleVisualStyleSelect.value = state.titleVisualStyle;
+    if (els.titlePosXSlider) els.titlePosXSlider.value = String(state.titlePosX);
+    if (els.titlePosXVal) els.titlePosXVal.textContent = `${state.titlePosX}%`;
+    if (els.titlePosYSlider) els.titlePosYSlider.value = String(state.titlePosY);
+    if (els.titlePosYVal) els.titlePosYVal.textContent = `${state.titlePosY}%`;
     if (els.titleFillColorInput) els.titleFillColorInput.value = fillHex;
     if (els.titleFillColorHex) els.titleFillColorHex.textContent = fillHex.toUpperCase();
     if (els.titleStrokeColorInput) els.titleStrokeColorInput.value = strokeHex;
@@ -2186,17 +2196,46 @@
     const { alphaMul, scaleMul, offsetY, magicStarPhase, charRevealLimit, glowPulse } = motion;
 
     const lineStep = titleFontSize * 1.14;
-    const anchorX = isVertical ? W / 2 : vizX;
+    const defaultAnchorX = isVertical ? W / 2 : vizX;
     const desiredTitleBottomY = vizBaselineY - vizMaxH - (isVertical ? H * 0.032 : H * 0.025);
     const titleBlockH = (lines.length - 1) * lineStep + titleFontSize;
     const baseMinBottomY = isVertical ? H * 0.28 : H * 0.24;
     const dynamicTopSafeY = Math.min(H * 0.62, titleBlockH + H * 0.08);
     const minTitleBottomY = Math.max(baseMinBottomY, dynamicTopSafeY);
-    const safeTitleBottomY = Math.max(minTitleBottomY, desiredTitleBottomY);
+    const defaultBottomY = Math.max(minTitleBottomY, desiredTitleBottomY);
 
     const lineWidths = lines.map((ln) => context.measureText(ln).width);
     const maxLineW = Math.max(60, ...lineWidths);
-    const boxLeft = isVertical ? anchorX - maxLineW / 2 : anchorX;
+
+    // Posicionamiento cartesiano libre X (-100%..100%) e Y (-100%..100%)
+    // manteniendo 0% / 0% en la posición base exacta del título
+    const marginX = Math.round(W * 0.03);
+    const defaultBoxLeft = isVertical ? defaultAnchorX - maxLineW / 2 : defaultAnchorX;
+    const minBoxLeft = Math.min(defaultBoxLeft, marginX);
+    const maxBoxLeft = Math.max(defaultBoxLeft, W - marginX - maxLineW);
+    const posXNorm = Math.max(-100, Math.min(100, Number(state.titlePosX) || 0)) / 100;
+    const boxLeft =
+      posXNorm === 0
+        ? defaultBoxLeft
+        : posXNorm < 0
+          ? defaultBoxLeft + posXNorm * (defaultBoxLeft - minBoxLeft)
+          : defaultBoxLeft + posXNorm * (maxBoxLeft - defaultBoxLeft);
+    const anchorX = isVertical ? boxLeft + maxLineW / 2 : boxLeft;
+
+    const topTagExtra = isVertical ? 0 : Math.round(H * 0.026);
+    const bottomRuleExtra = isVertical ? 18 : 0;
+    const marginTopY = Math.round(H * 0.03) + titleBlockH + topTagExtra;
+    const marginBottomY = Math.round(H * 0.03) + bottomRuleExtra;
+    const minPosBottomY = Math.min(defaultBottomY, marginTopY);
+    const maxPosBottomY = Math.max(defaultBottomY, H - marginBottomY);
+    const posYNorm = Math.max(-100, Math.min(100, Number(state.titlePosY) || 0)) / 100;
+    const safeTitleBottomY =
+      posYNorm === 0
+        ? defaultBottomY
+        : posYNorm < 0
+          ? defaultBottomY + posYNorm * (defaultBottomY - minPosBottomY)
+          : defaultBottomY + posYNorm * (maxPosBottomY - defaultBottomY);
+
     const boxRight = boxLeft + maxLineW;
     const boxBottom = safeTitleBottomY;
     const boxTop = safeTitleBottomY - (lines.length - 1) * lineStep - titleFontSize;
@@ -2216,13 +2255,14 @@
     context.translate(-boxCenterX, -boxCenterY);
 
     // Ornamento superior/inferior del título ("● Audio Oficial" o barra de acento en 9:16)
+    // Se desplaza exactamente junto con el título en X e Y
     if (isVertical) {
       const ruleW = Math.min(vizWidth * 0.35, 180);
       context.save();
       context.fillStyle = accent.primary;
       context.shadowColor = accent.glow;
       context.shadowBlur = 12 + glowPulse * 14;
-      drawRoundedRect(context, (W - ruleW) / 2, safeTitleBottomY + 10, ruleW, 4, 2);
+      drawRoundedRect(context, boxCenterX - ruleW / 2, safeTitleBottomY + 10, ruleW, 4, 2);
       context.fill();
       context.restore();
     } else {
@@ -2234,7 +2274,7 @@
       context.fillStyle = accent.primary;
       context.shadowColor = accent.glow;
       context.shadowBlur = 10 + glowPulse * 12;
-      context.fillText('●  Audio Oficial', vizX, safeTitleBottomY - lines.length * lineStep - 4);
+      context.fillText('●  Audio Oficial', boxLeft, safeTitleBottomY - lines.length * lineStep - 4);
       context.restore();
     }
 
@@ -3173,6 +3213,8 @@
       songTitle: state.songTitle,
       titleFont: state.titleFont,
       titleSize: state.titleSize,
+      titlePosX: state.titlePosX,
+      titlePosY: state.titlePosY,
       titleVisualStyle: state.titleVisualStyle,
       titleFillColor: state.titleFillColor,
       titleStrokeColor: state.titleStrokeColor,
@@ -3523,6 +3565,14 @@
     state.songTitle = typeof s.songTitle === 'string' ? s.songTitle : 'Mi Canción del Alma';
     state.titleFont = typeof s.titleFont === 'string' && s.titleFont.trim() ? s.titleFont.trim() : 'Montserrat';
     state.titleSize = Math.max(40, Math.min(400, Number(s.titleSize) || 100));
+    state.titlePosX =
+      typeof s.titlePosX === 'number' && Number.isFinite(s.titlePosX)
+        ? Math.max(-100, Math.min(100, s.titlePosX))
+        : 0;
+    state.titlePosY =
+      typeof s.titlePosY === 'number' && Number.isFinite(s.titlePosY)
+        ? Math.max(-100, Math.min(100, s.titlePosY))
+        : 0;
     state.titleVisualStyle = VALID_TEXT_STYLES.includes(s.titleVisualStyle)
       ? s.titleVisualStyle
       : 'classic';
@@ -4974,6 +5024,20 @@
       els.titleSizeVal.textContent = `${state.titleSize}%`;
     });
 
+    if (els.titlePosXSlider) {
+      els.titlePosXSlider.addEventListener('input', () => {
+        state.titlePosX = Math.max(-100, Math.min(100, Number(els.titlePosXSlider.value) || 0));
+        if (els.titlePosXVal) els.titlePosXVal.textContent = `${state.titlePosX}%`;
+      });
+    }
+
+    if (els.titlePosYSlider) {
+      els.titlePosYSlider.addEventListener('input', () => {
+        state.titlePosY = Math.max(-100, Math.min(100, Number(els.titlePosYSlider.value) || 0));
+        if (els.titlePosYVal) els.titlePosYVal.textContent = `${state.titlePosY}%`;
+      });
+    }
+
     if (els.titleVisualStyleSelect) {
       els.titleVisualStyleSelect.addEventListener('change', () => {
         const nextStyle = VALID_TEXT_STYLES.includes(els.titleVisualStyleSelect.value)
@@ -5364,6 +5428,8 @@
       els.btnResetBranding.addEventListener('click', () => {
         state.titleFont = 'Montserrat';
         state.titleSize = 100;
+        state.titlePosX = 0;
+        state.titlePosY = 0;
         state.titleVisualStyle = 'classic';
         state.titleFillColor = '#ffffff';
         state.titleStrokeColor = '#000000';
