@@ -4391,6 +4391,13 @@
       '.controls-panel input, .controls-panel select, .controls-panel textarea, .controls-panel button'
     );
     inputs.forEach((el) => {
+      // Permitir siempre minimizar/expandir la columna y el dock de iconos incluso durante exportación
+      if (
+        el.classList.contains('controls-collapse-all-btn') ||
+        el.classList.contains('rail-dock-btn')
+      ) {
+        return;
+      }
       if (
         !disabled &&
         (el === els.btnTrim45 ||
@@ -5737,6 +5744,183 @@
   }
 
   // =========================================================================
+  // TARJETAS COLAPSABLES (ACORDEÓN INTELIGENTE) + DOCK LATERAL AUTO-CONTRAÍBLE
+  // =========================================================================
+  function setupCollapsibleCards() {
+    const layoutEl = document.getElementById('studioLayout');
+    const panelEl = document.getElementById('controlsPanel');
+    const railItemsEl = document.getElementById('controlsRailItems');
+    const btnToggleAll = document.getElementById('btnToggleAllCards');
+    const btnExpandPanel = document.getElementById('btnExpandControlsPanel');
+    if (!layoutEl || !panelEl) return;
+
+    const cards = Array.from(panelEl.querySelectorAll(':scope > section.card'));
+    if (cards.length === 0) return;
+
+    let lastOpenedIndex = 0;
+    const railButtons = [];
+
+    const updateRailHighlight = () => {
+      railButtons.forEach((btn, i) => {
+        btn.classList.toggle('rail-last-active', i === lastOpenedIndex);
+      });
+    };
+
+    const syncDockedState = () => {
+      const allCollapsed = cards.every((card) => card.classList.contains('is-collapsed'));
+      layoutEl.classList.toggle('panel-docked', allCollapsed);
+      updateRailHighlight();
+    };
+
+    const setCardCollapsed = (card, collapsed) => {
+      card.classList.toggle('is-collapsed', collapsed);
+      const header = card.querySelector(':scope > .card-header');
+      if (header) {
+        header.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      }
+    };
+
+    const openOnlyCard = (targetIdx, opts = {}) => {
+      const { scroll = true } = opts;
+      const safeIdx = Math.max(0, Math.min(cards.length - 1, targetIdx));
+      lastOpenedIndex = safeIdx;
+      layoutEl.classList.remove('panel-docked');
+
+      cards.forEach((card, idx) => {
+        setCardCollapsed(card, idx !== safeIdx);
+      });
+      updateRailHighlight();
+
+      // Si se abrió la tarjeta de Audio y Recorte, repintar la mini onda
+      const activeCard = cards[safeIdx];
+      if (activeCard && activeCard.querySelector('#waveformCanvas') && state.audioBuffer) {
+        requestAnimationFrame(() => drawWaveformPreview());
+      }
+
+      if (scroll && activeCard) {
+        requestAnimationFrame(() => {
+          activeCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        });
+      }
+    };
+
+    const collapseAllCards = () => {
+      cards.forEach((card) => setCardCollapsed(card, true));
+      syncDockedState();
+    };
+
+    // Envolver contenido de cada tarjeta en .card-body, añadir flecha ▼/▶ y generar iconos del dock
+    if (railItemsEl) railItemsEl.innerHTML = '';
+
+    cards.forEach((card, idx) => {
+      const header = card.querySelector(':scope > .card-header');
+      if (!header) return;
+
+      // Envolver nodos hermanos después de .card-header dentro de .card-body (conserva listeners y referencias DOM)
+      if (!card.querySelector(':scope > .card-body')) {
+        const bodyWrap = document.createElement('div');
+        bodyWrap.className = 'card-body';
+        let sibling = header.nextSibling;
+        while (sibling) {
+          const next = sibling.nextSibling;
+          bodyWrap.appendChild(sibling);
+          sibling = next;
+        }
+        card.appendChild(bodyWrap);
+      }
+
+      // Indicador desplegar / minimizar
+      if (!header.querySelector('.card-chevron')) {
+        const chevron = document.createElement('span');
+        chevron.className = 'card-chevron';
+        chevron.setAttribute('aria-hidden', 'true');
+        chevron.textContent = '▾';
+        header.appendChild(chevron);
+      }
+
+      const badgeText = (header.querySelector('.step-badge')?.textContent || String(idx + 1)).trim();
+      const titleText = (header.querySelector('h2')?.textContent || `Sección ${badgeText}`).trim();
+      const isNoteCard = titleText.toLowerCase().includes('notas');
+
+      header.setAttribute('role', 'button');
+      header.setAttribute('tabindex', '0');
+      header.setAttribute('aria-expanded', 'true');
+      header.title = `Clic para desplegar o minimizar: ${badgeText}. ${titleText}`;
+
+      const toggleThisCard = () => {
+        const isCurrentlyCollapsed = card.classList.contains('is-collapsed');
+        if (isCurrentlyCollapsed) {
+          openOnlyCard(idx, { scroll: true });
+        } else {
+          setCardCollapsed(card, true);
+          syncDockedState();
+        }
+      };
+
+      header.addEventListener('click', (e) => {
+        // No colapsar al pulsar el botón "Restablecer" u otro botón interno del header
+        if (e.target && e.target.closest('button, a, input, select')) {
+          return;
+        }
+        toggleThisCard();
+      });
+
+      header.addEventListener('keydown', (e) => {
+        if (e.target !== header) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          toggleThisCard();
+        }
+      });
+
+      // Auto-minimizar cualquier otra tarjeta abierta si el usuario interactúa dentro de esta tarjeta
+      card.addEventListener('focusin', (e) => {
+        if (e.target && e.target.closest('.card-header')) return;
+        if (card.classList.contains('is-collapsed')) return;
+        let changed = false;
+        cards.forEach((other, otherIdx) => {
+          if (otherIdx !== idx && !other.classList.contains('is-collapsed')) {
+            setCardCollapsed(other, true);
+            changed = true;
+          }
+        });
+        lastOpenedIndex = idx;
+        if (changed) updateRailHighlight();
+      });
+
+      // Crear botón numerado correspondiente en la barra lateral compacta (dock)
+      if (railItemsEl) {
+        const railBtn = document.createElement('button');
+        railBtn.type = 'button';
+        railBtn.className = 'rail-dock-btn';
+        railBtn.textContent = isNoteCard ? '📝' : badgeText;
+        railBtn.title = `${badgeText}. ${titleText}`;
+        railBtn.setAttribute('aria-label', `Abrir sección ${badgeText}: ${titleText}`);
+        railBtn.addEventListener('click', () => {
+          openOnlyCard(idx, { scroll: true });
+        });
+        railItemsEl.appendChild(railBtn);
+        railButtons.push(railBtn);
+      }
+    });
+
+    if (btnToggleAll) {
+      btnToggleAll.addEventListener('click', () => {
+        collapseAllCards();
+      });
+    }
+
+    if (btnExpandPanel) {
+      btnExpandPanel.addEventListener('click', () => {
+        openOnlyCard(lastOpenedIndex, { scroll: true });
+      });
+    }
+
+    // Estado inicial limpio: Tarjeta 1 abierta, las demás minimizadas mostrando su barra numerada
+    openOnlyCard(0, { scroll: false });
+  }
+
+  // =========================================================================
   // ARRANQUE
   // =========================================================================
   updateEncoderBadge();
@@ -5747,6 +5931,7 @@
   syncNoteControlsUI();
   syncAttributesInputsFromState();
   bindEvents();
+  setupCollapsibleCards();
   syncEffectDurationAvailability();
   initCloudIntegration();
   refreshProjectsCount();

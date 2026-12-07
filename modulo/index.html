@@ -96,9 +96,38 @@
     </header>
 
     <!-- Layout principal: Panel de controles a la izquierda + Lienzo en vivo a la derecha -->
-    <div class="studio-layout">
-      <!-- PANEL DE CONTROLES -->
-      <aside class="controls-panel">
+    <div id="studioLayout" class="studio-layout">
+      <!-- PANEL DE CONTROLES (Colapsable a barra lateral de iconos numerados) -->
+      <aside id="controlsPanel" class="controls-panel">
+        <!-- Barra superior rápida del panel izquierdo -->
+        <div class="controls-panel-toolbar">
+          <span class="controls-toolbar-label">Ajustes del video</span>
+          <button
+            type="button"
+            id="btnToggleAllCards"
+            class="controls-collapse-all-btn"
+            title="Minimizar todas las tarjetas y ampliar la vista previa del video"
+          >
+            <span>«</span>
+            <span>Minimizar todo</span>
+          </button>
+        </div>
+
+        <!-- Barra lateral compacta / dock de iconos numerados (visible cuando todas están minimizadas) -->
+        <div id="controlsRailDock" class="controls-rail-dock" aria-label="Acceso rápido a secciones">
+          <button
+            type="button"
+            id="btnExpandControlsPanel"
+            class="rail-dock-btn rail-expand-btn"
+            title="Expandir panel de controles"
+            aria-label="Expandir panel de controles"
+          >
+            »
+          </button>
+          <div class="rail-dock-divider" aria-hidden="true"></div>
+          <div id="controlsRailItems" class="rail-dock-items"></div>
+        </div>
+
         <!-- 1. Formato y Resolución -->
         <section class="card">
           <div class="card-header">
