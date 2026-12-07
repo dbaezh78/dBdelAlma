@@ -351,8 +351,8 @@ body {
 .card {
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
-  border-radius: 16px;
-  padding: 14px;
+  border-radius: 2px;
+  padding: 5px;
   transition: padding 0.18s ease, border-color 0.18s ease, background 0.18s ease;
 }
 
