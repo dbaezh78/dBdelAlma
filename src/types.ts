@@ -1,6 +1,6 @@
 import type { Timestamp } from 'firebase/firestore';
 
-export type SongStatus = 'borrador' | 'en_suno' | 'finalizada';
+export type SongStatus = 'borrador' | 'en_suno' | 'finalizada' | 'archivada';
 
 export type SunoTagCategory =
   | 'estructura'

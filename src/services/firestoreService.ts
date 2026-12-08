@@ -81,7 +81,9 @@ export function subscribeToSongs(
           lyrics: typeof data.lyrics === 'string' ? data.lyrics : '',
           excludeStyles: typeof data.excludeStyles === 'string' ? data.excludeStyles : '',
           status:
-            data.status === 'en_suno' || data.status === 'finalizada'
+            data.status === 'en_suno' ||
+            data.status === 'finalizada' ||
+            data.status === 'archivada'
               ? data.status
               : 'borrador',
           sunoUrl: typeof data.sunoUrl === 'string' ? data.sunoUrl : '',

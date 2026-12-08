@@ -29,6 +29,8 @@ import {
   Ban,
   Lock,
   Users,
+  CheckCircle2,
+  Archive,
 } from 'lucide-react';
 import type { SongDraft, SongStatus, StanzaComment, SunoTag, SunoTagCategory } from '../types';
 import { CATEGORY_META, STYLE_PRESETS } from '../data/sunoCatalog';
@@ -568,16 +570,31 @@ export const SongEditor: React.FC<SongEditorProps> = ({
             className="text-lg font-extrabold text-stone-900 bg-transparent border-b-2 border-transparent hover:border-stone-200 focus:border-amber-500 focus:outline-none py-0.5 flex-1 min-w-0 placeholder:text-stone-400 transition read-only:cursor-default"
           />
 
-          <select
-            value={draft.status}
-            disabled={isReadOnlyForeignSong}
-            onChange={(e) => onChange({ ...draft, status: e.target.value as SongStatus })}
-            className="text-xs font-semibold px-2.5 py-1.5 rounded-xl border border-stone-200 bg-stone-50 text-stone-700 focus:outline-none focus:ring-2 focus:ring-amber-500/30 cursor-pointer disabled:opacity-70 disabled:cursor-default"
-          >
-            <option value="borrador">Borrador</option>
-            <option value="en_suno">En Suno</option>
-            <option value="finalizada">Finalizada</option>
-          </select>
+          <div className="relative flex items-center shrink-0">
+            <span className="pointer-events-none absolute left-2.5 flex items-center">
+              {draft.status === 'archivada' ? (
+                <Archive className="w-3.5 h-3.5 text-slate-500" />
+              ) : draft.status === 'finalizada' ? (
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
+              ) : draft.status === 'en_suno' ? (
+                <Sparkles className="w-3.5 h-3.5 text-amber-800" />
+              ) : (
+                <FileText className="w-3.5 h-3.5 text-stone-500" />
+              )}
+            </span>
+            <select
+              value={draft.status}
+              disabled={isReadOnlyForeignSong}
+              aria-label="Estado de la canción"
+              onChange={(e) => onChange({ ...draft, status: e.target.value as SongStatus })}
+              className="text-xs font-semibold pl-7 pr-2.5 py-1.5 rounded-xl border border-stone-200 bg-stone-50 text-stone-700 focus:outline-none focus:ring-2 focus:ring-amber-500/30 cursor-pointer disabled:opacity-70 disabled:cursor-default"
+            >
+              <option value="borrador">Borrador</option>
+              <option value="en_suno">En Suno</option>
+              <option value="finalizada">Finalizada</option>
+              <option value="archivada">Archivada</option>
+            </select>
+          </div>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">

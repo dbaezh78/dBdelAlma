@@ -45,7 +45,7 @@ rules_version = '2';
 //   - styleNotes: string (required, 0..1500 chars) - Spanish notes/explanation for style
 //   - lyrics: string (required, 0..15000 chars) - Song lyrics and [metatags]
 //   - excludeStyles: string (optional, 0..500 chars) - Styles to exclude in Suno
-//   - status: string (required, enum: 'borrador' | 'en_suno' | 'finalizada')
+//   - status: string (required, enum: 'borrador' | 'en_suno' | 'finalizada' | 'archivada')
 //   - sunoUrl: string (optional, 0..500 chars, empty string or valid http/https URL)
 //   - notes: string (optional, 0..5000 chars) - Additional production/creative notes
 //   - stanzaComments: list<map> (optional, 0..30 items) - Anchored stanza/line comments
@@ -386,7 +386,7 @@ service cloud.firestore {
              isValidString(data, 'lyrics', 0, 15000) &&
              isValidOptionalString(data, 'excludeStyles', 0, 500) &&
              data.status is string &&
-             data.status in ['borrador', 'en_suno', 'finalizada'] &&
+             data.status in ['borrador', 'en_suno', 'finalizada', 'archivada'] &&
              isValidOptionalUrl(data, 'sunoUrl', 500) &&
              isValidOptionalString(data, 'notes', 0, 5000) &&
              (!('stanzaComments' in data) || isValidStanzaCommentsList(data.stanzaComments)) &&
