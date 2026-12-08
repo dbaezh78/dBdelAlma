@@ -10,11 +10,13 @@ import {
   CheckCircle2,
   User as UserIcon,
   Users,
+  ListFilter,
 } from 'lucide-react';
 import type { Song, SongStatus } from '../types';
 import { normalizeForSearch } from '../utils/sunoInterpreter';
 
 type OwnershipFilter = 'todas' | 'mias' | 'familia';
+type StatusFilter = 'todos' | SongStatus;
 
 interface SongSidebarProps {
   songs: Song[];
@@ -64,6 +66,11 @@ function getShortAuthorName(song: Song): string {
   return 'Familia';
 }
 
+function normalizeSongStatus(status: SongStatus | undefined): SongStatus {
+  if (status === 'en_suno' || status === 'finalizada') return status;
+  return 'borrador';
+}
+
 export const SongSidebar: React.FC<SongSidebarProps> = ({
   songs,
   selectedSongId,
@@ -75,6 +82,7 @@ export const SongSidebar: React.FC<SongSidebarProps> = ({
 }) => {
   const [search, setSearch] = useState('');
   const [ownerFilter, setOwnerFilter] = useState<OwnershipFilter>('todas');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('todos');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const counts = useMemo(() => {
@@ -90,12 +98,43 @@ export const SongSidebar: React.FC<SongSidebarProps> = ({
     return { all: songs.length, mine, family };
   }, [songs, currentUserEmail]);
 
-  const filteredSongs = useMemo(() => {
-    const q = normalizeForSearch(search);
+  const ownerScopedSongs = useMemo(() => {
     return songs.filter((song) => {
       const isMine = isSameEmail(song.createdByEmail, currentUserEmail);
       if (ownerFilter === 'mias' && !isMine) return false;
       if (ownerFilter === 'familia' && isMine) return false;
+      return true;
+    });
+  }, [songs, currentUserEmail, ownerFilter]);
+
+  const statusCounts = useMemo(() => {
+    let borrador = 0;
+    let en_suno = 0;
+    let finalizada = 0;
+    for (const song of ownerScopedSongs) {
+      const st = normalizeSongStatus(song.status);
+      if (st === 'en_suno') {
+        en_suno += 1;
+      } else if (st === 'finalizada') {
+        finalizada += 1;
+      } else {
+        borrador += 1;
+      }
+    }
+    return {
+      all: ownerScopedSongs.length,
+      borrador,
+      en_suno,
+      finalizada,
+    };
+  }, [ownerScopedSongs]);
+
+  const filteredSongs = useMemo(() => {
+    const q = normalizeForSearch(search);
+    return ownerScopedSongs.filter((song) => {
+      if (statusFilter !== 'todos' && normalizeSongStatus(song.status) !== statusFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
         normalizeForSearch(song.title).includes(q) ||
@@ -105,7 +144,7 @@ export const SongSidebar: React.FC<SongSidebarProps> = ({
         normalizeForSearch(song.createdByEmail).includes(q)
       );
     });
-  }, [songs, currentUserEmail, ownerFilter, search]);
+  }, [ownerScopedSongs, statusFilter, search]);
 
   const formatDate = (song: Song) => {
     if (!song.updatedAt) return 'Reciente';
@@ -183,6 +222,22 @@ export const SongSidebar: React.FC<SongSidebarProps> = ({
             );
           })}
         </div>
+
+        {/* Filtro por estado de la canción */}
+        <div className="relative">
+          <ListFilter className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
+            aria-label="Filtrar por estado de la canción"
+            className="w-full pl-8 pr-3 py-1.5 text-xs font-semibold bg-stone-50 text-stone-700 border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 transition cursor-pointer"
+          >
+            <option value="todos">Todos los estados ({statusCounts.all})</option>
+            <option value="borrador">Borrador ({statusCounts.borrador})</option>
+            <option value="en_suno">En Suno ({statusCounts.en_suno})</option>
+            <option value="finalizada">Finalizada ({statusCounts.finalizada})</option>
+          </select>
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5">
@@ -194,15 +249,29 @@ export const SongSidebar: React.FC<SongSidebarProps> = ({
               <Music className="w-5 h-5" />
             </div>
             <p className="text-xs font-semibold text-stone-600">
-              {songs.length === 0 ? 'Aún no hay canciones' : 'Sin resultados'}
+              {songs.length === 0 ? 'Aún no hay canciones' : 'No hay canciones con este filtro'}
             </p>
             <p className="text-[11px] text-stone-400 leading-relaxed">
               {songs.length === 0
                 ? 'Empieza a escribir en el editor y haz clic en Guardar para verla aquí.'
-                : ownerFilter === 'familia'
+                : ownerFilter === 'familia' && statusFilter === 'todos' && !search.trim()
                 ? 'Aún no hay canciones de otros miembros de la familia.'
-                : 'Prueba con otra palabra o filtro.'}
+                : 'Prueba cambiando el estado, la pestaña o el texto de búsqueda.'}
             </p>
+            {songs.length > 0 &&
+              (statusFilter !== 'todos' || ownerFilter !== 'todas' || search.trim() !== '') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter('todos');
+                    setOwnerFilter('todas');
+                    setSearch('');
+                  }}
+                  className="mt-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-stone-100 hover:bg-stone-200/70 text-stone-700 border border-stone-200 transition cursor-pointer"
+                >
+                  Limpiar filtros
+                </button>
+              )}
           </div>
         ) : (
           filteredSongs.map((song) => {
