@@ -303,7 +303,8 @@
     const badgeBottom = badgeRect.pillY + badgeRect.pillH;
     const badgeRight = badgeRect.pillX + badgeRect.pillW;
     const gapBelowBadge = Math.max(8, Math.round(badgeRect.pillH * 0.16));
-    const ctaH = Math.round(badgeRect.pillH * (isVertical ? 0.72 : 0.74));
+    const maxCtaH = Math.round((isVertical ? W : H) * 0.105);
+    const ctaH = Math.min(maxCtaH, Math.round(badgeRect.pillH * (isVertical ? 0.72 : 0.74)));
     const fontSize = Math.max(12, Math.round(ctaH * 0.42));
     const iconSize = Math.round(ctaH * 0.54);
 

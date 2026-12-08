@@ -229,7 +229,7 @@
     channelName: 'dB del Alma',
     channelSubtitle: 'Canal Oficial',
     channelFont: 'Montserrat',
-    channelSize: 100, // 60..160 (%)
+    channelSize: 100, // 40..400 (%)
     badgePosX: 0, // -100..100 (%)
     badgePosY: 0, // -100..100 (%)
 
@@ -2621,18 +2621,27 @@
     const gapAfterCircle = Math.round(basePx * sizeScale * 0.55);
     const pillW = padInnerX * 2 + circleDiameter + gapAfterCircle + contentTextW;
 
-    const defaultPillX = isVertical ? W - padX - pillW : vizX + vizWidth - pillW;
+    const minX = Math.round(W * 0.02);
+    const maxX = Math.max(minX, W - pillW - minX);
+    const rawDefaultPillX = isVertical ? W - padX - pillW : vizX + vizWidth - pillW;
+    const defaultPillX =
+      pillW > W - minX * 2
+        ? Math.round((W - pillW) / 2)
+        : Math.max(minX, Math.min(maxX, rawDefaultPillX));
     // En 16:9 reservamos espacio limpio justo debajo de la insignia y encima de las ondas
     // para que el CTA animado baje sin tapar ni la insignia ni el visualizador
-    const ctaClearance = !isVertical && state.ctaEnabled ? Math.round(pillH * 0.96) : 0;
+    const ctaClearance = !isVertical && state.ctaEnabled ? Math.round(Math.min(pillH, H * 0.14) * 0.96) : 0;
     const desiredPillY = isVertical
       ? H * 0.065
       : vizBaselineY - vizMaxH - pillH - H * 0.025 - ctaClearance;
-    const defaultPillY = isVertical ? desiredPillY : Math.max(H * 0.06, desiredPillY);
+    const minY = Math.round(H * 0.02);
+    const maxY = Math.max(minY, H - pillH - minY);
+    const defaultPillY = Math.max(
+      minY,
+      Math.min(maxY, isVertical ? desiredPillY : Math.max(H * 0.06, desiredPillY))
+    );
 
     // Posicionamiento cartesiano X/Y (-100%..100%) manteniendo 0%/0% en la posición base exacta
-    const minX = Math.round(W * 0.02);
-    const maxX = Math.max(minX, W - pillW - minX);
     const posX = Math.max(-100, Math.min(100, Number(state.badgePosX) || 0));
     const pillX =
       posX === 0
@@ -2641,8 +2650,6 @@
           ? defaultPillX + (posX / 100) * (defaultPillX - minX)
           : defaultPillX + (posX / 100) * (maxX - defaultPillX);
 
-    const minY = Math.round(H * 0.02);
-    const maxY = Math.max(minY, H - pillH - minY);
     const posY = Math.max(-100, Math.min(100, Number(state.badgePosY) || 0));
     const pillY =
       posY === 0
@@ -2654,6 +2661,7 @@
     return {
       channelFontStack,
       basePx,
+      sizeScale,
       fontSize,
       subSize,
       subTextW,
@@ -2672,6 +2680,7 @@
     const {
       channelFontStack,
       basePx,
+      sizeScale = 1,
       fontSize,
       subSize,
       subTextW,
@@ -2696,7 +2705,7 @@
     context.save();
     context.fillStyle = 'rgba(12, 10, 9, 0.74)';
     context.strokeStyle = accent.border;
-    context.lineWidth = Math.max(1.5, basePx * 0.065);
+    context.lineWidth = Math.max(1.5, basePx * 0.065 * Math.min(sizeScale, 2.5));
     context.shadowColor = accent.glow;
     context.shadowBlur = 10 + bassEnergy * 16;
     drawRoundedRect(context, pillX, pillY, pillW, pillH, pillH / 2);
@@ -3660,7 +3669,7 @@
     state.channelSubtitle =
       typeof s.channelSubtitle === 'string' ? s.channelSubtitle : 'Canal Oficial';
     state.channelFont = typeof s.channelFont === 'string' && s.channelFont.trim() ? s.channelFont.trim() : 'Montserrat';
-    state.channelSize = Number(s.channelSize) || 100;
+    state.channelSize = Math.max(40, Math.min(400, Number(s.channelSize) || 100));
     state.badgePosX = typeof s.badgePosX === 'number' ? Math.max(-100, Math.min(100, s.badgePosX)) : 0;
     state.badgePosY = typeof s.badgePosY === 'number' ? Math.max(-100, Math.min(100, s.badgePosY)) : 0;
 

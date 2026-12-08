@@ -277,7 +277,7 @@ function sanitizeSettingsForFirestore(s) {
     channelName: cleanStr(s.channelName, 120),
     channelSubtitle: cleanStr(s.channelSubtitle, 120),
     channelFont: cleanStr(s.channelFont || 'Montserrat', 120, 'Montserrat') || 'Montserrat',
-    channelSize: clampNum(s.channelSize, 40, 250, 100),
+    channelSize: clampNum(s.channelSize, 40, 400, 100),
     badgePosX: clampNum(s.badgePosX, -100, 100, 0),
     badgePosY: clampNum(s.badgePosY, -100, 100, 0),
     introEffect: validIntro.includes(s.introEffect) ? s.introEffect : 'fade',
