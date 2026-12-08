@@ -16,6 +16,7 @@ import {
   Settings,
   X,
   Film,
+  Pin,
 } from 'lucide-react';
 import { auth, googleProvider, isAllowedEmail } from './firebase';
 import {
@@ -91,6 +92,16 @@ function buildCopyTitle(originalTitle: string, user: User): string {
   return `${baseTitle || 'Canción'} (Copia de ${shortName})`.slice(0, 200);
 }
 
+function readPanelOpenPref(storageKey: string): boolean {
+  try {
+    const saved = window.localStorage.getItem(storageKey);
+    if (saved === 'false') return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
 export default function App() {
   // Auth state
   const [user, setUser] = useState<User | null>(null);
@@ -123,6 +134,12 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [mobilePanel, setMobilePanel] = useState<'none' | 'songs' | 'tags'>('none');
+  const [leftPanelOpen, setLeftPanelOpen] = useState<boolean>(() =>
+    readPanelOpenPref('leftPanelOpen')
+  );
+  const [rightPanelOpen, setRightPanelOpen] = useState<boolean>(() =>
+    readPanelOpenPref('rightPanelOpen')
+  );
   const [toast, setToast] = useState<string | null>(null);
   const [prefillNewTag, setPrefillNewTag] = useState<{
     tagEn: string;
@@ -149,6 +166,23 @@ export default function App() {
   useEffect(() => {
     applyPreferencesToDocument(preferences);
   }, [preferences]);
+
+  // Recordar estado de los paneles laterales (chincheta) en localStorage
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('leftPanelOpen', String(leftPanelOpen));
+    } catch {
+      // Ignorar si localStorage no está disponible
+    }
+  }, [leftPanelOpen]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('rightPanelOpen', String(rightPanelOpen));
+    } catch {
+      // Ignorar si localStorage no está disponible
+    }
+  }, [rightPanelOpen]);
 
   // Cerrar menú desplegable de perfil al hacer clic fuera o presionar Escape
   useEffect(() => {
@@ -693,26 +727,50 @@ export default function App() {
 
       {/* Main 3-Column Studio Workspace */}
       <div className="flex-1 flex overflow-hidden relative">
-        {/* Left: Song Library (Desktop fixed, Mobile drawer) */}
+        {/* Left: Song Library (Desktop collapsible via Pin, Mobile drawer) */}
         <div
           className={`${
             mobilePanel === 'songs'
               ? 'fixed inset-y-14 left-0 z-30 w-72 shadow-2xl'
               : 'hidden'
-          } lg:block lg:static lg:w-64 xl:w-72 shrink-0 h-full`}
+          } lg:block lg:static shrink-0 h-full transition-[width,opacity] duration-200 ease-out overflow-hidden ${
+            leftPanelOpen
+              ? 'lg:w-64 xl:w-72 lg:opacity-100'
+              : 'lg:w-0 lg:opacity-0 lg:pointer-events-none'
+          }`}
         >
-          <SongSidebar
-            songs={songs}
-            selectedSongId={selectedSongId}
-            currentUserEmail={user.email ?? ''}
-            onSelectSong={handleSelectSong}
-            onNewSong={handleNewSong}
-            onDeleteSong={handleDeleteSong}
-            loading={songsLoading}
-          />
+          <div className="w-72 lg:w-64 xl:w-72 h-full">
+            <SongSidebar
+              songs={songs}
+              selectedSongId={selectedSongId}
+              currentUserEmail={user.email ?? ''}
+              onSelectSong={handleSelectSong}
+              onNewSong={handleNewSong}
+              onDeleteSong={handleDeleteSong}
+              loading={songsLoading}
+              isPinnedOpen={leftPanelOpen}
+              onTogglePin={() => setLeftPanelOpen((prev) => !prev)}
+            />
+          </div>
         </div>
 
-        {/* Center: Song Document Editor */}
+        {/* Pestaña lateral compacta izquierda cuando Canciones está oculto */}
+        {!leftPanelOpen && (
+          <button
+            type="button"
+            onClick={() => setLeftPanelOpen(true)}
+            title="Mostrar panel"
+            aria-label="Mostrar panel de Canciones"
+            className="panel-edge-tab panel-edge-tab-left hidden lg:flex items-center justify-center gap-1.5 absolute left-0 top-1/2 -translate-y-1/2 z-20 px-1.5 py-3 rounded-r-xl transition cursor-pointer"
+          >
+            <Pin className="w-3.5 h-3.5 shrink-0" />
+            <span className="panel-edge-tab-label text-[11px] font-bold tracking-wide">
+              Canciones
+            </span>
+          </button>
+        )}
+
+        {/* Center: Song Document Editor (expands automatically when side panels collapse) */}
         <SongEditor
           draft={draft}
           onChange={handleDraftChange}
@@ -734,25 +792,52 @@ export default function App() {
           onSaveDetectedTagAsCustom={(payload) => {
             setPrefillNewTag(payload);
             setMobilePanel('tags');
+            setRightPanelOpen(true);
           }}
+          leftPanelOpen={leftPanelOpen}
+          rightPanelOpen={rightPanelOpen}
         />
 
-        {/* Right: Searchable Suno Tags & Instructions Panel */}
+        {/* Pestaña lateral compacta derecha cuando Etiquetas está oculto */}
+        {!rightPanelOpen && (
+          <button
+            type="button"
+            onClick={() => setRightPanelOpen(true)}
+            title="Mostrar panel"
+            aria-label="Mostrar panel de Etiquetas"
+            className="panel-edge-tab panel-edge-tab-right hidden lg:flex items-center justify-center gap-1.5 absolute right-0 top-1/2 -translate-y-1/2 z-20 px-1.5 py-3 rounded-l-xl transition cursor-pointer"
+          >
+            <Pin className="w-3.5 h-3.5 shrink-0" />
+            <span className="panel-edge-tab-label text-[11px] font-bold tracking-wide">
+              Etiquetas
+            </span>
+          </button>
+        )}
+
+        {/* Right: Searchable Suno Tags & Instructions Panel (Desktop collapsible via Pin, Mobile drawer) */}
         <div
           className={`${
             mobilePanel === 'tags'
               ? 'fixed inset-y-14 right-0 z-30 w-80 sm:w-96 shadow-2xl'
               : 'hidden'
-          } lg:block lg:static lg:w-80 xl:w-96 shrink-0 h-full`}
+          } lg:block lg:static shrink-0 h-full transition-[width,opacity] duration-200 ease-out overflow-hidden ${
+            rightPanelOpen
+              ? 'lg:w-80 xl:w-96 lg:opacity-100'
+              : 'lg:w-0 lg:opacity-0 lg:pointer-events-none'
+          }`}
         >
-          <SunoTagPanel
-            allTags={allTags}
-            onInsertTag={handleInsertTag}
-            onCreateCustomTag={handleCreateCustomTag}
-            onDeleteCustomTag={handleDeleteCustomTag}
-            prefillNewTag={prefillNewTag}
-            onClearPrefill={() => setPrefillNewTag(null)}
-          />
+          <div className="w-80 sm:w-96 lg:w-80 xl:w-96 h-full">
+            <SunoTagPanel
+              allTags={allTags}
+              onInsertTag={handleInsertTag}
+              onCreateCustomTag={handleCreateCustomTag}
+              onDeleteCustomTag={handleDeleteCustomTag}
+              prefillNewTag={prefillNewTag}
+              onClearPrefill={() => setPrefillNewTag(null)}
+              isPinnedOpen={rightPanelOpen}
+              onTogglePin={() => setRightPanelOpen((prev) => !prev)}
+            />
+          </div>
         </div>
 
         {/* Mobile backdrop */}

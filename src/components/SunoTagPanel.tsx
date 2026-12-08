@@ -8,6 +8,8 @@ import {
   CornerDownLeft,
   Info,
   BookmarkPlus,
+  Pin,
+  PinOff,
 } from 'lucide-react';
 import type { SunoTag, SunoTagCategory } from '../types';
 import { CATEGORY_META } from '../data/sunoCatalog';
@@ -26,6 +28,8 @@ interface SunoTagPanelProps {
   onDeleteCustomTag: (tagId: string) => Promise<void>;
   prefillNewTag?: { tagEn: string; labelEs: string; descriptionEs: string; category: SunoTagCategory } | null;
   onClearPrefill?: () => void;
+  isPinnedOpen?: boolean;
+  onTogglePin?: () => void;
 }
 
 const CATEGORIES_ORDER: Array<'todas' | SunoTagCategory> = [
@@ -47,6 +51,8 @@ export const SunoTagPanel: React.FC<SunoTagPanelProps> = ({
   onDeleteCustomTag,
   prefillNewTag,
   onClearPrefill,
+  isPinnedOpen = true,
+  onTogglePin,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<'todas' | SunoTagCategory>('todas');
@@ -137,30 +143,47 @@ export const SunoTagPanel: React.FC<SunoTagPanelProps> = ({
       {/* Header & Searchable Select Box */}
       <div className="p-4 bg-white border-b border-stone-200/80 space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <div>
+          <div className="min-w-0">
             <h2 className="text-sm font-bold text-stone-900 flex items-center gap-1.5">
-              <Sparkles className="w-4 h-4 text-amber-600" />
-              Etiquetas para Suno
+              <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
+              <span className="truncate">Etiquetas para Suno</span>
             </h2>
             <p className="text-[11px] text-stone-500">
               Busca en español y haz clic para insertar en tu letra
             </p>
           </div>
-          <button
-            onClick={() => {
-              if (showNewForm) {
-                setShowNewForm(false);
-                onClearPrefill?.();
-              } else {
-                setShowNewForm(true);
-              }
-            }}
-            className="px-2.5 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-[11px] font-semibold transition flex items-center gap-1 shrink-0 cursor-pointer"
-            title="Guardar una etiqueta nueva (por ejemplo de Gemini)"
-          >
-            {showNewForm ? <X className="w-3.5 h-3.5" /> : <BookmarkPlus className="w-3.5 h-3.5" />}
-            {showNewForm ? 'Cerrar' : 'Crear'}
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onTogglePin && (
+              <button
+                type="button"
+                onClick={onTogglePin}
+                title={isPinnedOpen ? 'Ocultar panel' : 'Mostrar panel'}
+                aria-label={isPinnedOpen ? 'Ocultar panel de etiquetas' : 'Mostrar panel de etiquetas'}
+                className="panel-pin-btn hidden lg:inline-flex items-center justify-center w-7 h-7 rounded-xl transition cursor-pointer shrink-0"
+              >
+                {isPinnedOpen ? (
+                  <Pin className="w-3.5 h-3.5" />
+                ) : (
+                  <PinOff className="w-3.5 h-3.5" />
+                )}
+              </button>
+            )}
+            <button
+              onClick={() => {
+                if (showNewForm) {
+                  setShowNewForm(false);
+                  onClearPrefill?.();
+                } else {
+                  setShowNewForm(true);
+                }
+              }}
+              className="px-2.5 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-[11px] font-semibold transition flex items-center gap-1 shrink-0 cursor-pointer"
+              title="Guardar una etiqueta nueva (por ejemplo de Gemini)"
+            >
+              {showNewForm ? <X className="w-3.5 h-3.5" /> : <BookmarkPlus className="w-3.5 h-3.5" />}
+              {showNewForm ? 'Cerrar' : 'Crear'}
+            </button>
+          </div>
         </div>
 
         {/* Search input acting as searchable select */}

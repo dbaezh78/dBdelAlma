@@ -12,6 +12,8 @@ import {
   User as UserIcon,
   Users,
   ListFilter,
+  Pin,
+  PinOff,
 } from 'lucide-react';
 import type { Song, SongStatus } from '../types';
 import { normalizeForSearch } from '../utils/sunoInterpreter';
@@ -27,6 +29,8 @@ interface SongSidebarProps {
   onNewSong: () => void;
   onDeleteSong: (songId: string) => void;
   loading: boolean;
+  isPinnedOpen?: boolean;
+  onTogglePin?: () => void;
 }
 
 const STATUS_BADGE: Record<
@@ -87,6 +91,8 @@ export const SongSidebar: React.FC<SongSidebarProps> = ({
   onNewSong,
   onDeleteSong,
   loading,
+  isPinnedOpen = true,
+  onTogglePin,
 }) => {
   const [search, setSearch] = useState('');
   const [ownerFilter, setOwnerFilter] = useState<OwnershipFilter>('todas');
@@ -179,20 +185,37 @@ export const SongSidebar: React.FC<SongSidebarProps> = ({
   return (
     <aside className="flex flex-col h-full bg-white border-r border-stone-200/90">
       <div className="p-4 border-b border-stone-200/80 space-y-3">
-        <div className="flex items-center justify-between">
-          <div>
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
             <h2 className="text-sm font-bold text-stone-900">Canciones</h2>
             <p className="text-[11px] text-stone-500">
-              {songs.length} {songs.length === 1 ? 'en el espacio familiar' : 'en el espacio familiar'}
+              {songs.length} en el espacio familiar
             </p>
           </div>
-          <button
-            onClick={onNewSong}
-            className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-xs transition flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Nueva
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onTogglePin && (
+              <button
+                type="button"
+                onClick={onTogglePin}
+                title={isPinnedOpen ? 'Ocultar panel' : 'Mostrar panel'}
+                aria-label={isPinnedOpen ? 'Ocultar panel de canciones' : 'Mostrar panel de canciones'}
+                className="panel-pin-btn hidden lg:inline-flex items-center justify-center w-7 h-7 rounded-xl transition cursor-pointer shrink-0"
+              >
+                {isPinnedOpen ? (
+                  <Pin className="w-3.5 h-3.5" />
+                ) : (
+                  <PinOff className="w-3.5 h-3.5" />
+                )}
+              </button>
+            )}
+            <button
+              onClick={onNewSong}
+              className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-xs transition flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Nueva
+            </button>
+          </div>
         </div>
 
         <div className="relative">

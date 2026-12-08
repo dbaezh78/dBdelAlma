@@ -87,6 +87,8 @@ interface SongEditorProps {
     descriptionEs: string;
     category: SunoTagCategory;
   }) => void;
+  leftPanelOpen?: boolean;
+  rightPanelOpen?: boolean;
 }
 
 const QUICK_TEMPLATE = `[Intro]
@@ -142,6 +144,8 @@ export const SongEditor: React.FC<SongEditorProps> = ({
   allTags,
   onQuickInsertText,
   onSaveDetectedTagAsCustom,
+  leftPanelOpen = true,
+  rightPanelOpen = true,
 }) => {
   const [copiedLyrics, setCopiedLyrics] = useState(false);
   const [copiedStyle, setCopiedStyle] = useState(false);
@@ -554,7 +558,7 @@ export const SongEditor: React.FC<SongEditorProps> = ({
   };
 
   return (
-    <main className="flex-1 flex flex-col h-full overflow-hidden bg-stone-100/70">
+    <main className="flex-1 min-w-0 flex flex-col h-full overflow-hidden bg-stone-100/70">
       {/* Top Action Bar */}
       <div className="bg-white border-b border-stone-200/90 px-5 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 flex-1 min-w-[220px]">
@@ -690,8 +694,12 @@ export const SongEditor: React.FC<SongEditorProps> = ({
       )}
 
       {/* Scrollable Document Area */}
-      <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-4">
-        <div className="max-w-4xl mx-auto space-y-4">
+      <div
+        className={`flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-4 transition-[padding] duration-200 ${
+          !leftPanelOpen ? 'lg:pl-11' : ''
+        } ${!rightPanelOpen ? 'lg:pr-11' : ''}`}
+      >
+        <div className="w-full space-y-4">
           {/* STYLE OF MUSIC CARD */}
           <section className="bg-white rounded-2xl border border-stone-200/90 shadow-2xs p-4 space-y-3">
             <div className="flex items-center justify-between gap-2 flex-wrap">

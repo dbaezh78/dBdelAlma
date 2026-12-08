@@ -530,3 +530,136 @@ html[data-theme="sepia"] .hover\:bg-stone-50:hover,
 html[data-theme="sepia"] .hover\:bg-stone-100:hover {
   background-color: #efe4d1 !important;
 }
+
+/* =========================================================================
+   CHINCHETA (PIN) PARA PANELES LATERALES Y PESTAÑAS COMPACTAS DE BORDE
+   Adaptadas explícitamente a los 4 temas: Claro, Oscuro, Medianoche y Sepia
+   ========================================================================= */
+.panel-pin-btn {
+  background-color: #fafaf9;
+  border: 1px solid #e7e5e4;
+  color: #57534e;
+}
+
+.panel-pin-btn:hover {
+  background-color: #fffbeb;
+  border-color: #f59e0b;
+  color: #b45309;
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.28);
+}
+
+.panel-edge-tab {
+  flex-direction: column;
+  background-color: #ffffff;
+  border: 1px solid #d6d3d1;
+  color: #44403c;
+  box-shadow: 0 4px 14px rgba(28, 25, 23, 0.1);
+}
+
+.panel-edge-tab-left {
+  border-left: none;
+}
+
+.panel-edge-tab-right {
+  border-right: none;
+}
+
+.panel-edge-tab-label {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+}
+
+.panel-edge-tab-left .panel-edge-tab-label {
+  transform: rotate(180deg);
+}
+
+.panel-edge-tab:hover {
+  background-color: #fffbeb;
+  border-color: #f59e0b;
+  color: #b45309;
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.3);
+}
+
+/* Dark theme */
+html[data-theme="dark"] .panel-pin-btn {
+  background-color: #1f232b;
+  border-color: #353b48;
+  color: #cbd5e1;
+}
+
+html[data-theme="dark"] .panel-pin-btn:hover {
+  background-color: rgba(245, 158, 11, 0.16);
+  border-color: #fbbf24;
+  color: #fcd34d;
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.38);
+}
+
+html[data-theme="dark"] .panel-edge-tab {
+  background-color: #181b20;
+  border-color: #353b48;
+  color: #e2e8f0;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+html[data-theme="dark"] .panel-edge-tab:hover {
+  background-color: rgba(245, 158, 11, 0.18);
+  border-color: #fbbf24;
+  color: #fcd34d;
+  box-shadow: 0 0 16px rgba(251, 191, 36, 0.4);
+}
+
+/* Midnight theme */
+html[data-theme="midnight"] .panel-pin-btn {
+  background-color: #162238;
+  border-color: #2d4266;
+  color: #cbd5e1;
+}
+
+html[data-theme="midnight"] .panel-pin-btn:hover {
+  background-color: rgba(245, 158, 11, 0.16);
+  border-color: #fbbf24;
+  color: #fde68a;
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.38);
+}
+
+html[data-theme="midnight"] .panel-edge-tab {
+  background-color: #0f172a;
+  border-color: #2d4266;
+  color: #e2e8f0;
+  box-shadow: 0 6px 18px rgba(2, 6, 23, 0.55);
+}
+
+html[data-theme="midnight"] .panel-edge-tab:hover {
+  background-color: rgba(245, 158, 11, 0.18);
+  border-color: #fbbf24;
+  color: #fde68a;
+  box-shadow: 0 0 16px rgba(251, 191, 36, 0.4);
+}
+
+/* Sepia theme */
+html[data-theme="sepia"] .panel-pin-btn {
+  background-color: #f3eadb;
+  border-color: #d5c5ab;
+  color: #544335;
+}
+
+html[data-theme="sepia"] .panel-pin-btn:hover {
+  background-color: #fef3c7;
+  border-color: #d97706;
+  color: #92400e;
+  box-shadow: 0 0 10px rgba(217, 119, 6, 0.28);
+}
+
+html[data-theme="sepia"] .panel-edge-tab {
+  background-color: #fbf7ef;
+  border-color: #d5c5ab;
+  color: #443528;
+  box-shadow: 0 4px 14px rgba(44, 34, 26, 0.14);
+}
+
+html[data-theme="sepia"] .panel-edge-tab:hover {
+  background-color: #fef3c7;
+  border-color: #d97706;
+  color: #92400e;
+  box-shadow: 0 0 14px rgba(217, 119, 6, 0.3);
+}
