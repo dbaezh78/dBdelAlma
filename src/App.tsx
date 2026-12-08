@@ -454,11 +454,24 @@ export default function App() {
         showToast('¡Canción guardada en dBdelAlma!');
       }
     } catch (err) {
-      console.error('Error guardando canción en Firestore:', err);
+      const mode = selectedSongId && existingSong ? 'update' : 'create';
+      console.error('Error guardando canción en Firestore:', {
+        mode,
+        songId: selectedSongId,
+        status: draft.status,
+        userEmail: user.email,
+        existingCreatedByEmail: existingSong?.createdByEmail ?? null,
+        titleLen: draft.title.length,
+        lyricsLen: draft.lyrics.length,
+        stylePromptLen: draft.stylePrompt.length,
+        sunoUrl: draft.sunoUrl,
+        commentsCount: draft.stanzaComments?.length ?? 0,
+        err,
+      });
       const msg = err instanceof Error ? err.message : 'Error al guardar';
       if (msg.toLowerCase().includes('permission')) {
         setFirestoreError(
-          'No se pudo guardar (Missing or insufficient permissions). Verifica que publicaste las reglas actualizadas de firestore.rules en Consola de Firebase → db-mcloud → Firestore Database → Reglas.'
+          `No se pudo guardar [${mode}${selectedSongId ? ` / ${selectedSongId}` : ''} • estado: ${draft.status}] (Missing or insufficient permissions). Publica las reglas actualizadas de firestore.rules en Firebase Console → db-mcloud → Firestore Database → Reglas.`
         );
       } else {
         setFirestoreError(`No se pudo guardar: ${msg}`);

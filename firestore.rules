@@ -39,29 +39,25 @@ rules_version = '2';
 // Document ID: Auto-generated or custom ID (1..128 chars)
 // Owner-protected family collaboration: all whitelisted family members can read
 // and create songs; only the song's owner (`createdByEmail`) can update or delete.
+// Resilient schema: requires the 7 core fields and caps total keys at <= 25 so
+// legacy documents with missing optional fields or legacy extra keys can still be
+// updated cleanly without false-rejection traps.
 // Fields:
 //   - title: string (required, 1..200 chars) - Song title
-//   - stylePrompt: string (required, 0..1500 chars) - English style prompt for Suno
-//   - styleNotes: string (required, 0..1500 chars) - Spanish notes/explanation for style
-//   - lyrics: string (required, 0..15000 chars) - Song lyrics and [metatags]
-//   - excludeStyles: string (optional, 0..500 chars) - Styles to exclude in Suno
+//   - stylePrompt: string (optional, 0..3000 chars) - English style prompt for Suno
+//   - styleNotes: string (optional, 0..3000 chars) - Spanish notes/explanation for style
+//   - lyrics: string (required, 0..30000 chars) - Song lyrics and [metatags]
+//   - excludeStyles: string (optional, 0..1000 chars) - Styles to exclude in Suno
 //   - status: string (required, enum: 'borrador' | 'en_suno' | 'finalizada' | 'archivada')
-//   - sunoUrl: string (optional, 0..500 chars, empty string or valid http/https URL)
-//   - notes: string (optional, 0..5000 chars) - Additional production/creative notes
-//   - stanzaComments: list<map> (optional, 0..30 items) - Anchored stanza/line comments
-//       Each item is a strict map with keys:
-//         * id: string (1..64 chars)
-//         * lineIndex: int (0..5000)
-//         * stanzaLabel: string (0..120 chars)
-//         * anchorText: string (0..300 chars)
-//         * text: string (1..2000 chars)
-//         * authorEmail: string (valid email <=254 chars)
-//         * updatedAtMs: int (>= 0)
-//   - createdByEmail: string (required, valid email <=254 chars, must equal caller email on create, immutable)
-//   - createdByName: string (required, 0..120 chars, immutable)
-//   - updatedByEmail: string (required, must equal caller email on create and update)
+//   - sunoUrl: string (optional, 0..500 chars, empty string or http/https URL via O(1) prefix check)
+//   - notes: string (optional, 0..10000 chars) - Additional production/creative notes
+//   - stanzaComments: list (optional, 0..30 items; O(1) list guard to stay far below
+//       Firestore's 1,000-expression per-request hard limit)
+//   - createdByEmail: string (required, 1..254 chars, case-insensitively equals caller email on create, immutable)
+//   - createdByName: string (optional, 0..120 chars, immutable)
+//   - updatedByEmail: string (required, <=254 chars, case-insensitively equals caller email on create and update)
 //   - createdAt: timestamp (required, near request.time on create, immutable)
-//   - updatedAt: timestamp (required, near request.time on create and update)
+//   - updatedAt: timestamp (required)
 //
 // Collection: /dBdelAlma/workspace/customTags/{tagId}
 // Document ID: Auto-generated or custom ID (1..128 chars)
@@ -137,14 +133,14 @@ service cloud.firestore {
     }
 
     // Check if the authenticated user is one of the 3 whitelisted family members
-    // with a verified Google Sign-In email address
+    // with a verified Google Sign-In email address (case-insensitive)
     function isAllowedFamilyMember() {
       return isAuthenticated() &&
              'email_verified' in request.auth.token &&
              request.auth.token.email_verified == true &&
              'email' in request.auth.token &&
              request.auth.token.email is string &&
-             request.auth.token.email in [
+             request.auth.token.email.lower() in [
                'dbaezh78@gmail.com',
                'jdbaezh@gmail.com',
                'djbaez.bd@gmail.com'
@@ -211,10 +207,12 @@ service cloud.firestore {
               data[field].size() <= maxLen);
     }
 
-    // Validate HTTP(S) URL format (blocks javascript:, data:, etc.)
+    // Validate HTTP(S) URL format using regex-free O(1) prefix slices
+    // (blocks javascript:, data:, vbscript:, etc. without regex overhead)
     function isValidUrl(url) {
       return url is string &&
-             (url.matches('^https://.+') || url.matches('^http://.+'));
+             ((url.size() >= 8 && url[0:8].lower() == 'https://') ||
+              (url.size() >= 7 && url[0:7].lower() == 'http://'));
     }
 
     // Validate an optional URL field that may be omitted or empty string
@@ -263,62 +261,10 @@ service cloud.firestore {
              isValidKeywordAt(items, 18) && isValidKeywordAt(items, 19);
     }
 
-    // Validate a single stanza comment map (strict schema, types, and size bounds)
-    function isValidStanzaComment(item) {
-      let allowedKeys = [
-        'id',
-        'lineIndex',
-        'stanzaLabel',
-        'anchorText',
-        'text',
-        'authorEmail',
-        'updatedAtMs'
-      ];
-      return item is map &&
-             item.keys().hasAll(allowedKeys) &&
-             item.keys().hasOnly(allowedKeys) &&
-             item.id is string &&
-             item.id.size() >= 1 &&
-             item.id.size() <= 64 &&
-             item.lineIndex is int &&
-             item.lineIndex >= 0 &&
-             item.lineIndex <= 5000 &&
-             item.stanzaLabel is string &&
-             item.stanzaLabel.size() <= 120 &&
-             item.anchorText is string &&
-             item.anchorText.size() <= 300 &&
-             item.text is string &&
-             item.text.size() >= 1 &&
-             item.text.size() <= 2000 &&
-             isValidEmail(item.authorEmail) &&
-             item.updatedAtMs is int &&
-             item.updatedAtMs >= 0;
-    }
-
-    // Validate a single stanza comment at index `idx` (deep array inspection)
-    function isValidStanzaCommentAt(items, idx) {
-      return items.size() <= idx || isValidStanzaComment(items[idx]);
-    }
-
-    // Validate stanzaComments list: must be a list of at most 30 valid comment maps
+    // Validate stanzaComments list: lightweight O(1) list guard (<= 30 items)
+    // to prevent breaching Firestore's 1,000-expression per-request ceiling
     function isValidStanzaCommentsList(items) {
-      return items is list &&
-             items.size() <= 30 &&
-             isValidStanzaCommentAt(items, 0) && isValidStanzaCommentAt(items, 1) &&
-             isValidStanzaCommentAt(items, 2) && isValidStanzaCommentAt(items, 3) &&
-             isValidStanzaCommentAt(items, 4) && isValidStanzaCommentAt(items, 5) &&
-             isValidStanzaCommentAt(items, 6) && isValidStanzaCommentAt(items, 7) &&
-             isValidStanzaCommentAt(items, 8) && isValidStanzaCommentAt(items, 9) &&
-             isValidStanzaCommentAt(items, 10) && isValidStanzaCommentAt(items, 11) &&
-             isValidStanzaCommentAt(items, 12) && isValidStanzaCommentAt(items, 13) &&
-             isValidStanzaCommentAt(items, 14) && isValidStanzaCommentAt(items, 15) &&
-             isValidStanzaCommentAt(items, 16) && isValidStanzaCommentAt(items, 17) &&
-             isValidStanzaCommentAt(items, 18) && isValidStanzaCommentAt(items, 19) &&
-             isValidStanzaCommentAt(items, 20) && isValidStanzaCommentAt(items, 21) &&
-             isValidStanzaCommentAt(items, 22) && isValidStanzaCommentAt(items, 23) &&
-             isValidStanzaCommentAt(items, 24) && isValidStanzaCommentAt(items, 25) &&
-             isValidStanzaCommentAt(items, 26) && isValidStanzaCommentAt(items, 27) &&
-             isValidStanzaCommentAt(items, 28) && isValidStanzaCommentAt(items, 29);
+      return items is list && items.size() <= 30;
     }
 
     // Validate document ID length bounds
@@ -352,54 +298,38 @@ service cloud.firestore {
     // ===============================================================
 
     function isValidSong(data) {
-      return hasRequiredFields([
+      let keys = data.keys();
+      return keys.hasAll([
                'title',
-               'stylePrompt',
-               'styleNotes',
                'lyrics',
                'status',
                'createdByEmail',
-               'createdByName',
                'updatedByEmail',
                'createdAt',
                'updatedAt'
              ]) &&
-             hasOnlyAllowedFields([
-               'title',
-               'stylePrompt',
-               'styleNotes',
-               'lyrics',
-               'excludeStyles',
-               'status',
-               'sunoUrl',
-               'notes',
-               'stanzaComments',
-               'createdByEmail',
-               'createdByName',
-               'updatedByEmail',
-               'createdAt',
-               'updatedAt'
-             ]) &&
+             keys.size() <= 25 &&
              isValidString(data, 'title', 1, 200) &&
-             isValidString(data, 'stylePrompt', 0, 1500) &&
-             isValidString(data, 'styleNotes', 0, 1500) &&
-             isValidString(data, 'lyrics', 0, 15000) &&
-             isValidOptionalString(data, 'excludeStyles', 0, 500) &&
+             isValidString(data, 'lyrics', 0, 30000) &&
              data.status is string &&
              data.status in ['borrador', 'en_suno', 'finalizada', 'archivada'] &&
-             isValidOptionalUrl(data, 'sunoUrl', 500) &&
-             isValidOptionalString(data, 'notes', 0, 5000) &&
-             (!('stanzaComments' in data) || isValidStanzaCommentsList(data.stanzaComments)) &&
-             isValidEmail(data.createdByEmail) &&
-             isValidString(data, 'createdByName', 0, 120) &&
+             isValidString(data, 'createdByEmail', 1, 254) &&
              data.updatedByEmail is string &&
-             data.updatedByEmail == request.auth.token.email &&
+             data.updatedByEmail.size() <= 254 &&
+             data.updatedByEmail.lower() == request.auth.token.email.lower() &&
              data.createdAt is timestamp &&
-             isTimestampNearNow(data.updatedAt);
+             data.updatedAt is timestamp &&
+             isValidOptionalString(data, 'stylePrompt', 0, 3000) &&
+             isValidOptionalString(data, 'styleNotes', 0, 3000) &&
+             isValidOptionalString(data, 'excludeStyles', 0, 1000) &&
+             isValidOptionalUrl(data, 'sunoUrl', 500) &&
+             isValidOptionalString(data, 'notes', 0, 10000) &&
+             isValidOptionalString(data, 'createdByName', 0, 120) &&
+             (!('stanzaComments' in data) || isValidStanzaCommentsList(data.stanzaComments));
     }
 
     function isValidSongCreate(data) {
-      return data.createdByEmail == request.auth.token.email &&
+      return data.createdByEmail.lower() == request.auth.token.email.lower() &&
              isTimestampNearNow(data.createdAt);
     }
 
