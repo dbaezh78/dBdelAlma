@@ -105,6 +105,8 @@
   const VISUALIZER_LABELS = window.DBVideoVisualizer.VISUALIZER_SHORT_MAP;
   const SCRIPT_FONTS = new Set(['Great Vibes', 'Dancing Script', 'Alex Brush', 'Pacifico']);
   const ATTR_STORAGE_KEY = 'dbdelalma_mp4_attributes_v1';
+  const LOCAL_SAVE_THRESHOLD_BYTES = 30 * 1024 * 1024; // 30 MB
+  const STREAM_TO_DISK_THRESHOLD_BYTES = 120 * 1024 * 1024; // 120 MB: streaming directo a disco sin saturar RAM
 
   const DEFAULT_ATTRIBUTES = {
     artist: 'Carlos David Baez',
@@ -240,6 +242,7 @@
 
     // Call-to-Action animado (Like y Suscribirse)
     ctaEnabled: true,
+    likeSubEvery5Min: true,
     ctaStyle: 'classicCard',
     ctaLang: 'es',
     manualCtaTestStartSec: null,
@@ -449,6 +452,8 @@
     outroDuration: document.getElementById('outroDuration'),
 
     ctaEnabledToggle: document.getElementById('ctaEnabledToggle'),
+    ctaRepeat5MinRow: document.getElementById('ctaRepeat5MinRow'),
+    ctaRepeat5MinToggle: document.getElementById('ctaRepeat5MinToggle'),
     ctaStyleSelect: document.getElementById('ctaStyleSelect'),
     ctaLangSelect: document.getElementById('ctaLangSelect'),
     btnTestCta: document.getElementById('btnTestCta'),
@@ -1445,6 +1450,7 @@
 
     const ctaLocalT = window.DBVideoCTA.getActiveLocalTime({
       enabled: state.ctaEnabled,
+      repeatEvery5Min: Boolean(state.likeSubEvery5Min),
       elapsedSec,
       totalDurSec,
       outroDuration: state.outroEffect === 'none' ? 0 : state.outroDuration,
@@ -3265,6 +3271,7 @@
       outroEffect: state.outroEffect,
       outroDuration: state.outroDuration,
       ctaEnabled: state.ctaEnabled,
+      likeSubEvery5Min: state.likeSubEvery5Min,
       ctaStyle: state.ctaStyle,
       ctaLang: state.ctaLang,
       attrTitle: state.attrTitle,
@@ -3314,6 +3321,104 @@
     }
   }
 
+  function syncCtaSubControls() {
+    if (!els.ctaRepeat5MinToggle) return;
+    const disabled = !state.ctaEnabled;
+    els.ctaRepeat5MinToggle.disabled = disabled;
+    if (els.ctaRepeat5MinRow) {
+      els.ctaRepeat5MinRow.classList.toggle('is-disabled', disabled);
+    }
+  }
+
+  function estimateProjectTotalBytes() {
+    const audioBytes = state.audioBlob ? state.audioBlob.size : 0;
+    const bgBytes = state.bgImageBlob ? state.bgImageBlob.size : 0;
+    const logoBytes = state.logoImageBlob ? state.logoImageBlob.size : 0;
+    return audioBytes + bgBytes + logoBytes;
+  }
+
+  async function pickLocalFileHandle(suggestedName, description, mimeType, extension) {
+    if (typeof window.showSaveFilePicker !== 'function') return null;
+    try {
+      return await window.showSaveFilePicker({
+        suggestedName,
+        types: [
+          {
+            description,
+            accept: { [mimeType]: [extension] },
+          },
+        ],
+      });
+    } catch (err) {
+      if (err && err.name !== 'AbortError') {
+        console.warn('File System Access API no disponible en este instante, usando descarga directa:', err);
+      }
+      return null;
+    }
+  }
+
+  async function saveBlobLocallyToPC(blob, filename, preselectedHandle = null, pickerMeta = null) {
+    let handle = preselectedHandle;
+    if (!handle && pickerMeta && typeof window.showSaveFilePicker === 'function') {
+      handle = await pickLocalFileHandle(
+        filename,
+        pickerMeta.description,
+        pickerMeta.mimeType,
+        pickerMeta.extension
+      );
+    }
+
+    if (handle) {
+      try {
+        const writable = await handle.createWritable();
+        await writable.write(blob);
+        await writable.close();
+        return { method: 'fsa', fileName: handle.name || filename };
+      } catch (writeErr) {
+        console.warn('No se pudo escribir con File System Access API, usando descarga directa:', writeErr);
+      }
+    }
+
+    triggerBlobDownload(blob, filename);
+    return { method: 'download', fileName: filename };
+  }
+
+  async function buildProjectJsonBlob(cleanName, localThumb, settingsSnapshot) {
+    const [audioDataUrl, bgImageDataUrl, logoImageDataUrl] = await Promise.all([
+      window.DBVideoProjects.blobToDataUrl(state.audioBlob),
+      window.DBVideoProjects.blobToDataUrl(state.bgImageBlob),
+      window.DBVideoProjects.blobToDataUrl(state.logoImageBlob),
+    ]);
+
+    const jsonParts = [
+      '{"app":"dBdelAlma-VideoStudio","version":2,"exportedAt":',
+      JSON.stringify(new Date().toISOString()),
+      ',"name":',
+      JSON.stringify(cleanName || 'Proyecto dB del Alma'),
+      ',"thumbnailDataUrl":',
+      JSON.stringify(localThumb || ''),
+      ',"settings":',
+      JSON.stringify(settingsSnapshot || collectSettingsSnapshot()),
+      ',"media":{"audioFileName":',
+      JSON.stringify(state.audioFileName || ''),
+      ',"audioDataUrl":',
+      JSON.stringify(audioDataUrl || ''),
+      ',"bgImageName":',
+      JSON.stringify(state.bgImageName || ''),
+      ',"bgImageDataUrl":',
+      JSON.stringify(bgImageDataUrl || ''),
+      ',"logoImageName":',
+      JSON.stringify(state.logoImageName || ''),
+      ',"logoImageDataUrl":',
+      JSON.stringify(logoImageDataUrl || ''),
+      '}}',
+    ];
+
+    const jsonBlob = new Blob(jsonParts, { type: 'application/json' });
+    const filename = `${sanitizeBaseName(cleanName || state.songTitle)}_proyecto.json`;
+    return { jsonBlob, filename };
+  }
+
   function normalizeProjectName(name) {
     return (name || '').trim().replace(/\s+/g, ' ').toLowerCase();
   }
@@ -3333,6 +3438,25 @@
       const settingsSnapshot = collectSettingsSnapshot();
       const localThumb = captureCanvasThumbnail(320, 0.72);
       const cloudThumb = captureCloudThumbnail();
+      const projectTotalBytes = estimateProjectTotalBytes();
+      const isHeavyProject = projectTotalBytes > LOCAL_SAVE_THRESHOLD_BYTES;
+      const heavyMB = (projectTotalBytes / (1024 * 1024)).toFixed(1);
+
+      // Si el proyecto supera 30 MB, solicitar ubicación local en PC mientras el gesto del clic está activo
+      let preselectedBackupHandle = null;
+      const expectedBackupName = `${sanitizeBaseName(cleanName)}_proyecto.json`;
+      if (isHeavyProject) {
+        showAlert(
+          `El proyecto pesa ${heavyMB} MB (> 30 MB). Elige dónde guardar la copia completa local en tu PC (o cancela para descarga automática)...`,
+          'info'
+        );
+        preselectedBackupHandle = await pickLocalFileHandle(
+          expectedBackupName,
+          'Respaldo completo de proyecto dB del Alma (.json)',
+          'application/json',
+          '.json'
+        );
+      }
 
       // Priorizar siempre el guardado en Firebase: si no hay sesión iniciada y hay internet,
       // abrir inicio de sesión con Google automáticamente para que se refleje en cualquier equipo.
@@ -3356,7 +3480,7 @@
 
       if (isCloudSignedIn) {
         // ===================================================================
-        // GUARDADO EN LA NUBE (FIREBASE STORAGE + FIRESTORE) + CACHÉ LOCAL
+        // GUARDADO EN LA NUBE (FIRESTORE) + CACHÉ LOCAL (Y RESGUARDO LOCAL SI > 30 MB)
         // ===================================================================
         setCloudSyncProgress(2, 'Consultando tus proyectos en la nube...');
         const cloudProjects = await window.DBVideoCloud.listProjects();
@@ -3379,8 +3503,6 @@
           targetId = `proj_${now}_${Math.random().toString(36).slice(2, 7)}`;
         }
 
-        // Si es actualización del mismo proyecto ya cargado, reutilizar URLs si el archivo no cambió.
-        // Si es otro proyecto con el mismo nombre o copia nueva, subir los archivos actuales.
         const sameLoadedProject = isUpdate && state.currentProjectId === targetId;
         const effectiveDirty = forceNew
           ? { audio: true, bgImage: true, logoImage: true }
@@ -3399,32 +3521,34 @@
           badgeSubtitle: state.channelSubtitle || '',
           thumbnailBase64: cloudThumb,
           settings: settingsSnapshot,
-          audioBlob: state.audioBlob || null,
+          audioBlob: isHeavyProject ? null : state.audioBlob || null,
           audioFileName: state.audioFileName || '',
-          bgImageBlob: state.bgImageBlob || null,
+          bgImageBlob: isHeavyProject ? null : state.bgImageBlob || null,
           bgImageName: state.bgImageName || '',
-          logoImageBlob: state.logoImageBlob || null,
+          logoImageBlob: isHeavyProject ? null : state.logoImageBlob || null,
           logoImageName: state.logoImageName || '',
           dirtyMedia: effectiveDirty,
+          skipMediaUploads: isHeavyProject,
           onProgress: (pct, msg) => setCloudSyncProgress(pct, msg),
         });
 
-        // Guardar también en IndexedDB como caché local sin conexión
+        // Guardar también en IndexedDB (si supera 30 MB, guardar solo metadatos ligeros)
         const localRecord = {
           id: targetId,
           name: cleanName,
           updatedAt: now,
           thumbnailDataUrl: localThumb,
           settings: settingsSnapshot,
-          audioBlob: state.audioBlob || null,
+          audioBlob: isHeavyProject ? null : state.audioBlob || null,
           audioFileName: state.audioFileName || '',
-          bgImageBlob: state.bgImageBlob || null,
+          bgImageBlob: isHeavyProject ? null : state.bgImageBlob || null,
           bgImageName: state.bgImageName || '',
-          logoImageBlob: state.logoImageBlob || null,
+          logoImageBlob: isHeavyProject ? null : state.logoImageBlob || null,
           logoImageName: state.logoImageName || '',
           audioUrl: cloudRes.audioUrl || '',
           backgroundUrl: cloudRes.backgroundUrl || '',
           logoUrl: cloudRes.logoUrl || '',
+          localBackupOnly: isHeavyProject,
           source: 'cloud',
         };
         await window.DBVideoProjects.saveProject(localRecord).catch(() => {});
@@ -3436,6 +3560,28 @@
         state.dirtyAudio = false;
         state.dirtyBgImage = false;
         state.dirtyLogoImage = false;
+
+        if (isHeavyProject) {
+          setCloudSyncProgress(96, 'Empaquetando copia completa local en tu PC...');
+          const { jsonBlob, filename } = await buildProjectJsonBlob(
+            cleanName,
+            localThumb,
+            settingsSnapshot
+          );
+          const savedLocal = await saveBlobLocallyToPC(
+            jsonBlob,
+            filename,
+            preselectedBackupHandle,
+            null
+          );
+          await refreshProjectsCount();
+          setTimeout(() => setCloudSyncProgress(null, ''), 1200);
+          showAlert(
+            `💾 El proyecto supera los 30 MB (${heavyMB} MB): se guardó una copia completa en local en tu PC ("${savedLocal.fileName}") y se guardaron los metadatos ligeros en Firebase e IndexedDB.`,
+            'success'
+          );
+          return;
+        }
 
         await refreshProjectsCount();
         setTimeout(() => setCloudSyncProgress(null, ''), 1200);
@@ -3464,9 +3610,14 @@
       }
 
       // ===================================================================
-      // MODO SIN SESIÓN: GUARDADO LOCAL EN INDEXEDDB (OFFLINE)
+      // MODO SIN SESIÓN: GUARDADO LOCAL EN INDEXEDDB (Y COPIA EN PC SI > 30 MB)
       // ===================================================================
-      showAlert('Guardando proyecto completo en tu navegador...', 'info');
+      showAlert(
+        isHeavyProject
+          ? 'Guardando metadatos en IndexedDB y copia completa local en tu PC...'
+          : 'Guardando proyecto completo en tu navegador...',
+        'info'
+      );
       const existingProjects = await window.DBVideoProjects.listProjects();
       let targetId = null;
       let wasUpdated = false;
@@ -3491,18 +3642,38 @@
         updatedAt: now,
         thumbnailDataUrl: localThumb,
         settings: settingsSnapshot,
-        audioBlob: state.audioBlob || null,
+        audioBlob: isHeavyProject ? null : state.audioBlob || null,
         audioFileName: state.audioFileName || '',
-        bgImageBlob: state.bgImageBlob || null,
+        bgImageBlob: isHeavyProject ? null : state.bgImageBlob || null,
         bgImageName: state.bgImageName || '',
-        logoImageBlob: state.logoImageBlob || null,
+        logoImageBlob: isHeavyProject ? null : state.logoImageBlob || null,
         logoImageName: state.logoImageName || '',
+        localBackupOnly: isHeavyProject,
         source: 'local',
       };
 
       await window.DBVideoProjects.saveProject(record);
       state.currentProjectId = targetId;
       await refreshProjectsCount();
+
+      if (isHeavyProject) {
+        const { jsonBlob, filename } = await buildProjectJsonBlob(
+          cleanName,
+          localThumb,
+          settingsSnapshot
+        );
+        const savedLocal = await saveBlobLocallyToPC(
+          jsonBlob,
+          filename,
+          preselectedBackupHandle,
+          null
+        );
+        showAlert(
+          `💾 El proyecto supera los 30 MB (${heavyMB} MB): se guardó una copia completa en local en tu PC ("${savedLocal.fileName}") y los metadatos ligeros en IndexedDB.`,
+          'success'
+        );
+        return;
+      }
 
       const cloudHint = ' Inicia sesión arriba (☁️) si deseas sincronizarlo en la nube.';
       if (forceNew) {
@@ -3679,6 +3850,7 @@
     state.outroDuration = parseDurationSec(s.outroDuration, 3);
 
     state.ctaEnabled = s.ctaEnabled !== false;
+    state.likeSubEvery5Min = s.likeSubEvery5Min !== false;
     state.ctaStyle = s.ctaStyle || 'classicCard';
     state.ctaLang = s.ctaLang === 'en' ? 'en' : 'es';
 
@@ -3740,6 +3912,10 @@
     syncEffectDurationAvailability();
 
     els.ctaEnabledToggle.checked = state.ctaEnabled;
+    if (els.ctaRepeat5MinToggle) {
+      els.ctaRepeat5MinToggle.checked = state.likeSubEvery5Min;
+    }
+    syncCtaSubControls();
     els.ctaStyleSelect.value = state.ctaStyle;
     els.ctaLangSelect.value = state.ctaLang;
 
@@ -3831,7 +4007,14 @@
       }
     }
 
-    if (missingLocalFonts.length > 0) {
+    const isLightweightOnly = !record.audioBlob && Boolean(record.localBackupOnly || record.audioFileName);
+    if (isLightweightOnly) {
+      const audioHint = record.audioFileName ? ` ("${record.audioFileName}")` : '';
+      showAlert(
+        `Proyecto "${record.name || state.songTitle}" cargado (solo metadatos, ya que superaba los 30 MB). Importa el respaldo local .json desde tu PC o vuelve a cargar el audio${audioHint}.`,
+        'info'
+      );
+    } else if (missingLocalFonts.length > 0) {
       const lista = missingLocalFonts.map((f) => `"${f}"`).join(', ');
       showAlert(
         `Proyecto "${record.name || state.songTitle}" cargado. Aviso: la fuente local ${lista} no está instalada en esta PC; se aplicó respaldo automático elegante (Montserrat / Playfair Display).`,
@@ -4119,35 +4302,29 @@
 
   async function handleExportProjectJson() {
     try {
+      const cleanName = (state.songTitle || '').trim() || 'Proyecto dB del Alma';
+      const expectedFilename = `${sanitizeBaseName(cleanName)}_proyecto.json`;
+      const isHeavyExport = estimateProjectTotalBytes() > LOCAL_SAVE_THRESHOLD_BYTES;
+      let preselectedHandle = null;
+
+      if (isHeavyExport && typeof window.showSaveFilePicker === 'function') {
+        preselectedHandle = await pickLocalFileHandle(
+          expectedFilename,
+          'Respaldo completo de proyecto dB del Alma (.json)',
+          'application/json',
+          '.json'
+        );
+      }
+
       showAlert('Empaquetando proyecto completo (.json) con archivos multimedia...', 'info');
-      const [audioDataUrl, bgImageDataUrl, logoImageDataUrl] = await Promise.all([
-        window.DBVideoProjects.blobToDataUrl(state.audioBlob),
-        window.DBVideoProjects.blobToDataUrl(state.bgImageBlob),
-        window.DBVideoProjects.blobToDataUrl(state.logoImageBlob),
-      ]);
-
-      const bundle = {
-        app: 'dBdelAlma-VideoStudio',
-        version: 2,
-        exportedAt: new Date().toISOString(),
-        name: (state.songTitle || '').trim() || 'Proyecto dB del Alma',
-        thumbnailDataUrl: captureCanvasThumbnail(),
-        settings: collectSettingsSnapshot(),
-        media: {
-          audioFileName: state.audioFileName || '',
-          audioDataUrl,
-          bgImageName: state.bgImageName || '',
-          bgImageDataUrl,
-          logoImageName: state.logoImageName || '',
-          logoImageDataUrl,
-        },
-      };
-
-      const jsonBlob = new Blob([JSON.stringify(bundle)], { type: 'application/json' });
-      const filename = `${sanitizeBaseName(state.songTitle)}_proyecto.json`;
-      triggerBlobDownload(jsonBlob, filename);
+      const { jsonBlob, filename } = await buildProjectJsonBlob(
+        cleanName,
+        captureCanvasThumbnail(),
+        collectSettingsSnapshot()
+      );
+      const saved = await saveBlobLocallyToPC(jsonBlob, filename, preselectedHandle, null);
       showAlert(
-        `Respaldo exportado: "${filename}" (${(jsonBlob.size / (1024 * 1024)).toFixed(2)} MB).`,
+        `💾 Respaldo exportado en tu PC: "${saved.fileName}" (${(jsonBlob.size / (1024 * 1024)).toFixed(2)} MB).`,
         'success'
       );
     } catch (err) {
@@ -4480,6 +4657,7 @@
     if (!disabled) {
       syncTitleStyleControlsUI();
       syncNoteControlsUI();
+      syncCtaSubControls();
     }
   }
 
@@ -4517,18 +4695,47 @@
     const duration = Math.max(1, state.trimEnd - state.trimStart);
     const isNativeMp4 = Boolean(nativeMp4Mime);
     const filename = sanitizeFilename(state.songTitle, state.format);
+    const videoBitrate = state.quality === '1080' ? 8_500_000 : 4_800_000;
+    const audioBitrate = 192_000;
+    const estimatedMp4Bytes = ((videoBitrate + audioBitrate) / 8) * duration;
+    const isExpectedHeavyMp4 = estimatedMp4Bytes > LOCAL_SAVE_THRESHOLD_BYTES;
+
+    // Si el video estimado supera 30 MB y Chrome/Edge soporta File System Access API,
+    // pedir la carpeta/archivo destino ahora (con gesto de clic activo) para guardar directo en disco.
+    let directDiskHandle = null;
+    if (isExpectedHeavyMp4 && typeof window.showSaveFilePicker === 'function') {
+      showAlert(
+        `El video estimado supera los 30 MB (~${(estimatedMp4Bytes / (1024 * 1024)).toFixed(0)} MB). Elige dónde guardarlo directamente en tu PC (o cancela para descarga automática).`,
+        'info'
+      );
+      directDiskHandle = await pickLocalFileHandle(filename, 'Video MP4', 'video/mp4', '.mp4');
+    }
+
+    const useDirectDiskStreaming = Boolean(
+      directDiskHandle && isNativeMp4 && estimatedMp4Bytes > STREAM_TO_DISK_THRESHOLD_BYTES
+    );
 
     state.isExporting = true;
     state.exportCancelled = false;
     activeTrimDuration = duration;
     setControlsDisabled(true);
     setPlaybackStatus(`Renderizando ${filename}...`, 'recording');
-    setExportProgress(0, 'Iniciando captura de video y audio sincronizado...');
+    setExportProgress(
+      0,
+      useDirectDiskStreaming
+        ? 'Iniciando grabación con escritura directa en disco local (sin saturar RAM)...'
+        : 'Iniciando captura de video y audio sincronizado...'
+    );
 
     let exportStream = null;
     let exportAudioCtx = null;
+    let streamingWritable = null;
 
     try {
+      if (useDirectDiskStreaming) {
+        streamingWritable = await directDiskHandle.createWritable();
+      }
+
       const AC = window.AudioContext || window.webkitAudioContext;
       exportAudioCtx = new AC();
       if (exportAudioCtx.state === 'suspended') {
@@ -4556,17 +4763,25 @@
         ...dest.stream.getAudioTracks(),
       ]);
 
-      const videoBitrate = state.quality === '1080' ? 8_500_000 : 4_800_000;
       const recorder = new MediaRecorder(exportStream, {
         mimeType: chosenMime,
         videoBitsPerSecond: videoBitrate,
-        audioBitsPerSecond: 192_000,
+        audioBitsPerSecond: audioBitrate,
       });
       activeRecorder = recorder;
 
       const chunks = [];
+      let streamedBytes = 0;
+      let streamWriteChain = Promise.resolve();
       recorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) chunks.push(e.data);
+        if (!e.data || e.data.size <= 0) return;
+        if (streamingWritable) {
+          const piece = e.data;
+          streamedBytes += piece.size;
+          streamWriteChain = streamWriteChain.then(() => streamingWritable.write(piece));
+        } else {
+          chunks.push(e.data);
+        }
       };
 
       const recordingFinished = new Promise((resolve, reject) => {
@@ -4657,6 +4872,29 @@
 
       await recordingFinished;
 
+      if (streamingWritable) {
+        await streamWriteChain;
+        if (state.exportCancelled) {
+          await streamingWritable.abort().catch(() => {});
+          streamingWritable = null;
+          showAlert('Renderizado cancelado.', 'info');
+          els.progressPanel.classList.add('hidden');
+          return;
+        }
+        await streamingWritable.close();
+        streamingWritable = null;
+        const savedDiskName = (directDiskHandle && directDiskHandle.name) || filename;
+        setExportProgress(100, `¡Listo! Guardado en tu PC: ${savedDiskName}`);
+        showAlert(
+          `💾 Video mayor a 30 MB guardado directamente en tu PC: "${savedDiskName}" (${(
+            streamedBytes /
+            (1024 * 1024)
+          ).toFixed(1)} MB) mediante escritura directa en disco (sin saturar la RAM).`,
+          'success'
+        );
+        return;
+      }
+
       if (state.exportCancelled) {
         showAlert('Renderizado cancelado.', 'info');
         els.progressPanel.classList.add('hidden');
@@ -4695,21 +4933,36 @@
         }
       }
 
-      setExportProgress(100, `¡Listo! Descargando ${filename}...`);
-      triggerBlobDownload(finalMp4Blob, filename);
-      showAlert(
-        metadataEmbedded
-          ? `¡Video exportado con atributos MP4 incrustados! Se descargó "${filename}" (${(
-              finalMp4Blob.size /
-              (1024 * 1024)
-            ).toFixed(1)} MB) listo para YouTube y Windows.`
-          : `¡Video exportado! Se descargó "${filename}" (${(
-              finalMp4Blob.size /
-              (1024 * 1024)
-            ).toFixed(1)} MB). (No hubo conexión para incrustar metadatos con FFmpeg.wasm).`,
-        'success'
-      );
+      const finalSizeMB = (finalMp4Blob.size / (1024 * 1024)).toFixed(1);
+      const isFinalHeavyMp4 = finalMp4Blob.size > LOCAL_SAVE_THRESHOLD_BYTES;
+
+      if (directDiskHandle || isFinalHeavyMp4) {
+        setExportProgress(100, `¡Listo! Guardando ${filename} en tu PC...`);
+        const saveRes = await saveBlobLocallyToPC(finalMp4Blob, filename, directDiskHandle, null);
+        const metaNote = metadataEmbedded
+          ? ' con atributos MP4 incrustados'
+          : ' (sin metadatos FFmpeg.wasm)';
+        showAlert(
+          isFinalHeavyMp4
+            ? `💾 Video mayor a 30 MB guardado directamente en tu PC: "${saveRes.fileName}" (${finalSizeMB} MB)${metaNote}.`
+            : `💾 Video guardado directamente en tu PC: "${saveRes.fileName}" (${finalSizeMB} MB)${metaNote}.`,
+          'success'
+        );
+      } else {
+        setExportProgress(100, `¡Listo! Descargando ${filename}...`);
+        triggerBlobDownload(finalMp4Blob, filename);
+        showAlert(
+          metadataEmbedded
+            ? `¡Video exportado con atributos MP4 incrustados! Se descargó "${filename}" (${finalSizeMB} MB) listo para YouTube y Windows.`
+            : `¡Video exportado! Se descargó "${filename}" (${finalSizeMB} MB). (No hubo conexión para incrustar metadatos con FFmpeg.wasm).`,
+          'success'
+        );
+      }
     } catch (err) {
+      if (streamingWritable) {
+        await streamingWritable.abort().catch(() => {});
+        streamingWritable = null;
+      }
       console.error('Error en exportación:', err);
       showAlert(
         `Ocurrió un error al renderizar el video: ${err instanceof Error ? err.message : String(err)}`,
@@ -5519,9 +5772,14 @@
     if (els.btnResetCta) {
       els.btnResetCta.addEventListener('click', () => {
         state.ctaEnabled = true;
+        state.likeSubEvery5Min = true;
         state.ctaStyle = 'classicCard';
         state.ctaLang = 'es';
         els.ctaEnabledToggle.checked = true;
+        if (els.ctaRepeat5MinToggle) {
+          els.ctaRepeat5MinToggle.checked = true;
+        }
+        syncCtaSubControls();
         els.ctaStyleSelect.value = 'classicCard';
         els.ctaLangSelect.value = 'es';
       });
@@ -5548,7 +5806,13 @@
     // Call-to-Action animado (Like y Suscribirse)
     els.ctaEnabledToggle.addEventListener('change', () => {
       state.ctaEnabled = els.ctaEnabledToggle.checked;
+      syncCtaSubControls();
     });
+    if (els.ctaRepeat5MinToggle) {
+      els.ctaRepeat5MinToggle.addEventListener('change', () => {
+        state.likeSubEvery5Min = els.ctaRepeat5MinToggle.checked;
+      });
+    }
     els.ctaStyleSelect.addEventListener('change', () => {
       state.ctaStyle = els.ctaStyleSelect.value;
       // Al cambiar de estilo, disparar una muestra automática rápida para que vea el nuevo estilo al instante
@@ -5566,6 +5830,7 @@
       if (!state.ctaEnabled) {
         state.ctaEnabled = true;
         els.ctaEnabledToggle.checked = true;
+        syncCtaSubControls();
       }
       state.manualCtaTestStartSec = performance.now() / 1000;
     });
@@ -6008,6 +6273,7 @@
   bindEvents();
   setupCollapsibleCards();
   syncEffectDurationAvailability();
+  syncCtaSubControls();
   initCloudIntegration();
   refreshProjectsCount();
   startRenderLoop();

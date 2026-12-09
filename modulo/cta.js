@@ -3,6 +3,8 @@
 
   const CTA_DURATION = 4.8; // Segundos totales del ciclo completo (bajar + animar + subir)
   const FIRST_TRIGGER_SEC = 20.0;
+  const REPEAT_INTERVAL_SEC = 300.0; // Cada 5 minutos (05:00, 10:00, 15:00...)
+  const REPEAT_END_CLEARANCE_SEC = 25.0; // Evita repetir si faltan menos de 25s para terminar
 
   const CTA_TEXTS = {
     es: {
@@ -225,12 +227,15 @@
   /**
    * Determina si el Call-to-Action debe estar activo en este instante y devuelve su tiempo local `localT` (0..CTA_DURATION).
    * - 1ra aparición: exactamente a los 20s (00:20)
-   * - 2da aparición: faltando ~14s para el final (y antes del Outro)
+   * - Repeticiones opcionales cada 5 min (05:00, 10:00, 15:00...) cuando `repeatEvery5Min` está activo y el video dura > 5 min (> 300s),
+   *   evitando solaparse con la animación final si faltan menos de 25s para el cierre.
+   * - Aparición final: faltando ~14s para el final (y antes del Outro)
    * - O durante una prueba manual ("Probar Animación Ahora") en vista previa.
    */
   function getActiveLocalTime(params) {
     const {
       enabled,
+      repeatEvery5Min = false,
       elapsedSec,
       totalDurSec,
       outroDuration,
@@ -254,13 +259,32 @@
       return elapsedSec - t1;
     }
 
-    // 3) Segunda aparición: ~13.5 a 15s antes del final (y siempre terminando antes del Outro)
+    // 3) Aparición final: ~14s antes del final (y siempre terminando antes del Outro)
     const outroSafeLead = Math.max(14.0, (outroDuration || 3) + CTA_DURATION + 3.0);
     const t2 = totalDurSec - outroSafeLead;
     // Evitar solapar con la primera aparición si el fragmento es corto
     const minT2 = t1 + CTA_DURATION + 3.0;
     if (t2 >= minT2 && elapsedSec >= t2 && elapsedSec <= t2 + CTA_DURATION) {
       return elapsedSec - t2;
+    }
+
+    // 4) Repeticiones periódicas cada 5 minutos (300s, 600s, 900s...) en videos mayores a 5 minutos (> 300s)
+    if (repeatEvery5Min && totalDurSec > REPEAT_INTERVAL_SEC && elapsedSec >= REPEAT_INTERVAL_SEC) {
+      const slotIndex = Math.floor(elapsedSec / REPEAT_INTERVAL_SEC);
+      if (slotIndex >= 1) {
+        const tRep = slotIndex * REPEAT_INTERVAL_SEC;
+        const maxRepeatTrigger = Math.min(
+          totalDurSec - REPEAT_END_CLEARANCE_SEC,
+          t2 - CTA_DURATION - 3.0
+        );
+        if (
+          tRep <= maxRepeatTrigger &&
+          elapsedSec >= tRep &&
+          elapsedSec <= tRep + CTA_DURATION
+        ) {
+          return elapsedSec - tRep;
+        }
+      }
     }
 
     return null;

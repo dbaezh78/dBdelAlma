@@ -285,6 +285,7 @@ function sanitizeSettingsForFirestore(s) {
     outroEffect: validOutro.includes(s.outroEffect) ? s.outroEffect : 'fade',
     outroDuration: clampNum(s.outroDuration, 0, 20, 3),
     ctaEnabled: Boolean(s.ctaEnabled),
+    likeSubEvery5Min: s.likeSubEvery5Min !== false,
     ctaStyle: cleanStr(s.ctaStyle || 'classicCard', 64, 'classicCard') || 'classicCard',
     ctaLang: s.ctaLang === 'en' ? 'en' : 'es',
     attrTitle: cleanStr(s.attrTitle, 200),
@@ -503,6 +504,7 @@ async function saveProject({
   logoImageBlob = null,
   logoImageName = '',
   dirtyMedia = { audio: true, bgImage: true, logoImage: true },
+  skipMediaUploads = false,
   onProgress,
 }) {
   if (!currentUser) {
@@ -525,53 +527,64 @@ async function saveProject({
   const staleCleanups = [];
 
   // 1) Decidir qué archivos multimedia necesitan subirse (reutiliza existentes si no cambiaron)
-  if (audioBlob) {
-    const needAudioUpload = !isUpdate || dirtyMedia.audio || !audioUrl;
-    if (needAudioUpload) {
-      uploads.push({
-        key: 'audio',
-        label: 'audio',
-        blob: audioBlob,
-        fileName: audioFileName,
-        chunksEst: Math.max(1, Math.ceil((audioBlob.size || 1) / RAW_CHUNK_BYTES)),
-      });
-    }
-  } else {
+  if (skipMediaUploads) {
+    // Proyecto pesado (> 30 MB): guardar solo metadatos ligeros en Firestore y respaldo completo local en PC
     if (isUpdate && existingDoc?.audioUrl) staleCleanups.push({ kind: 'audio', keepVersion: null });
-    audioUrl = '';
-  }
-
-  if (bgImageBlob) {
-    const needBgUpload = !isUpdate || dirtyMedia.bgImage || !backgroundUrl;
-    if (needBgUpload) {
-      uploads.push({
-        key: 'background',
-        label: 'imagen',
-        blob: bgImageBlob,
-        fileName: bgImageName,
-        chunksEst: Math.max(1, Math.ceil((bgImageBlob.size || 1) / RAW_CHUNK_BYTES)),
-      });
-    }
-  } else {
     if (isUpdate && existingDoc?.backgroundUrl)
       staleCleanups.push({ kind: 'background', keepVersion: null });
-    backgroundUrl = '';
-  }
-
-  if (logoImageBlob) {
-    const needLogoUpload = !isUpdate || dirtyMedia.logoImage || !logoUrl;
-    if (needLogoUpload) {
-      uploads.push({
-        key: 'logo',
-        label: 'logotipo',
-        blob: logoImageBlob,
-        fileName: logoImageName,
-        chunksEst: Math.max(1, Math.ceil((logoImageBlob.size || 1) / RAW_CHUNK_BYTES)),
-      });
-    }
-  } else {
     if (isUpdate && existingDoc?.logoUrl) staleCleanups.push({ kind: 'logo', keepVersion: null });
+    audioUrl = '';
+    backgroundUrl = '';
     logoUrl = '';
+  } else {
+    if (audioBlob) {
+      const needAudioUpload = !isUpdate || dirtyMedia.audio || !audioUrl;
+      if (needAudioUpload) {
+        uploads.push({
+          key: 'audio',
+          label: 'audio',
+          blob: audioBlob,
+          fileName: audioFileName,
+          chunksEst: Math.max(1, Math.ceil((audioBlob.size || 1) / RAW_CHUNK_BYTES)),
+        });
+      }
+    } else {
+      if (isUpdate && existingDoc?.audioUrl) staleCleanups.push({ kind: 'audio', keepVersion: null });
+      audioUrl = '';
+    }
+
+    if (bgImageBlob) {
+      const needBgUpload = !isUpdate || dirtyMedia.bgImage || !backgroundUrl;
+      if (needBgUpload) {
+        uploads.push({
+          key: 'background',
+          label: 'imagen',
+          blob: bgImageBlob,
+          fileName: bgImageName,
+          chunksEst: Math.max(1, Math.ceil((bgImageBlob.size || 1) / RAW_CHUNK_BYTES)),
+        });
+      }
+    } else {
+      if (isUpdate && existingDoc?.backgroundUrl)
+        staleCleanups.push({ kind: 'background', keepVersion: null });
+      backgroundUrl = '';
+    }
+
+    if (logoImageBlob) {
+      const needLogoUpload = !isUpdate || dirtyMedia.logoImage || !logoUrl;
+      if (needLogoUpload) {
+        uploads.push({
+          key: 'logo',
+          label: 'logotipo',
+          blob: logoImageBlob,
+          fileName: logoImageName,
+          chunksEst: Math.max(1, Math.ceil((logoImageBlob.size || 1) / RAW_CHUNK_BYTES)),
+        });
+      }
+    } else {
+      if (isUpdate && existingDoc?.logoUrl) staleCleanups.push({ kind: 'logo', keepVersion: null });
+      logoUrl = '';
+    }
   }
 
   // 2) Subir archivos modificados a Firestore (media_chunks) con progreso real
@@ -612,6 +625,8 @@ async function saveProject({
         staleCleanups.push({ kind: item.key, keepVersion: versionNow });
       }
     }
+  } else if (skipMediaUploads) {
+    emitProgress(55, 'Proyecto > 30 MB — guardando metadatos ligeros en Firebase...');
   } else {
     emitProgress(55, 'Sin cambios en multimedia — actualizando configuración en Firebase...');
   }

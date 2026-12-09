@@ -770,6 +770,21 @@ input[type='range'] {
   cursor: pointer;
 }
 
+.toggle-row-sub {
+  display: flex;
+  padding-left: 18px;
+  color: var(--text-muted);
+}
+
+.toggle-row.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.toggle-row.is-disabled input {
+  cursor: not-allowed;
+}
+
 .text-btn {
   background: none;
   border: none;
