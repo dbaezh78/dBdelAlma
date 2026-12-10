@@ -242,6 +242,7 @@
 
     // Call-to-Action animado (Like y Suscribirse)
     ctaEnabled: true,
+    likeSubAboveBadge: false,
     likeSubEvery5Min: true,
     ctaStyle: 'classicCard',
     ctaLang: 'es',
@@ -452,6 +453,8 @@
     outroDuration: document.getElementById('outroDuration'),
 
     ctaEnabledToggle: document.getElementById('ctaEnabledToggle'),
+    ctaAboveBadgeRow: document.getElementById('ctaAboveBadgeRow'),
+    ctaAboveBadgeToggle: document.getElementById('ctaAboveBadgeToggle'),
     ctaRepeat5MinRow: document.getElementById('ctaRepeat5MinRow'),
     ctaRepeat5MinToggle: document.getElementById('ctaRepeat5MinToggle'),
     ctaStyleSelect: document.getElementById('ctaStyleSelect'),
@@ -1459,26 +1462,43 @@
       manualTestAgeSec,
     });
 
-    // Dibujar primero el Call-to-Action (detrás de la cápsula de la insignia) para que emerja desde abajo
-    if (ctaLocalT !== null) {
-      window.DBVideoCTA.drawAnimatedCTA(ctx, {
-        localT: ctaLocalT,
-        style: state.ctaStyle,
-        lang: state.ctaLang,
-        badgeRect: {
-          pillX: badgeLayout.pillX,
-          pillY: badgeLayout.pillY,
-          pillW: badgeLayout.pillW,
-          pillH: badgeLayout.pillH,
-        },
-        W,
-        H,
-        isVertical,
-        accent,
-      });
+    const ctaAbove = Boolean(state.likeSubAboveBadge);
+    const ctaGapEst = Math.max(8, Math.round(badgeLayout.pillH * 0.16));
+    const ctaHEst = Math.min(
+      Math.round((isVertical ? W : H) * 0.105),
+      Math.round(badgeLayout.pillH * (isVertical ? 0.72 : 0.74))
+    );
+    const minTopMargin = Math.max(8, Math.round(H * 0.012));
+    // Si está arriba y la insignia está pegada al borde superior sin hueco suficiente,
+    // dibujamos el CTA por delante para que nunca quede tapado ni cortado en el borde superior.
+    const drawCtaOverBadge = ctaAbove && badgeLayout.pillY < ctaHEst + ctaGapEst + minTopMargin;
+
+    const ctaDrawPayload =
+      ctaLocalT !== null
+        ? {
+            localT: ctaLocalT,
+            style: state.ctaStyle,
+            lang: state.ctaLang,
+            badgeRect: {
+              pillX: badgeLayout.pillX,
+              pillY: badgeLayout.pillY,
+              pillW: badgeLayout.pillW,
+              pillH: badgeLayout.pillH,
+            },
+            W,
+            H,
+            isVertical,
+            accent,
+            aboveBadge: ctaAbove,
+          }
+        : null;
+
+    // Dibujar primero el Call-to-Action (detrás de la cápsula de la insignia) para que emerja suavemente
+    if (ctaDrawPayload && !drawCtaOverBadge) {
+      window.DBVideoCTA.drawAnimatedCTA(ctx, ctaDrawPayload);
     }
 
-    // Dibujar la cápsula de la insignia encima
+    // Dibujar la cápsula de la insignia
     drawChannelBadge(ctx, {
       ...badgeLayout,
       channelText,
@@ -1487,6 +1507,10 @@
       bassEnergy: energy.bassEnergy,
       animTime,
     });
+
+    if (ctaDrawPayload && drawCtaOverBadge) {
+      window.DBVideoCTA.drawAnimatedCTA(ctx, ctaDrawPayload);
+    }
 
     // =====================================================================
     // 4B. NOTA / TEXTO FLOTANTE LIBRE (URLs, CRÉDITOS, MENSAJES EN X/Y)
@@ -2635,8 +2659,11 @@
         ? Math.round((W - pillW) / 2)
         : Math.max(minX, Math.min(maxX, rawDefaultPillX));
     // En 16:9 reservamos espacio limpio justo debajo de la insignia y encima de las ondas
-    // para que el CTA animado baje sin tapar ni la insignia ni el visualizador
-    const ctaClearance = !isVertical && state.ctaEnabled ? Math.round(Math.min(pillH, H * 0.14) * 0.96) : 0;
+    // cuando el CTA sale debajo, para que baje sin tapar ni la insignia ni el visualizador
+    const ctaClearance =
+      !isVertical && state.ctaEnabled && !state.likeSubAboveBadge
+        ? Math.round(Math.min(pillH, H * 0.14) * 0.96)
+        : 0;
     const desiredPillY = isVertical
       ? H * 0.065
       : vizBaselineY - vizMaxH - pillH - H * 0.025 - ctaClearance;
@@ -3271,6 +3298,7 @@
       outroEffect: state.outroEffect,
       outroDuration: state.outroDuration,
       ctaEnabled: state.ctaEnabled,
+      likeSubAboveBadge: state.likeSubAboveBadge,
       likeSubEvery5Min: state.likeSubEvery5Min,
       ctaStyle: state.ctaStyle,
       ctaLang: state.ctaLang,
@@ -3322,9 +3350,16 @@
   }
 
   function syncCtaSubControls() {
-    if (!els.ctaRepeat5MinToggle) return;
     const disabled = !state.ctaEnabled;
-    els.ctaRepeat5MinToggle.disabled = disabled;
+    if (els.ctaAboveBadgeToggle) {
+      els.ctaAboveBadgeToggle.disabled = disabled;
+    }
+    if (els.ctaAboveBadgeRow) {
+      els.ctaAboveBadgeRow.classList.toggle('is-disabled', disabled);
+    }
+    if (els.ctaRepeat5MinToggle) {
+      els.ctaRepeat5MinToggle.disabled = disabled;
+    }
     if (els.ctaRepeat5MinRow) {
       els.ctaRepeat5MinRow.classList.toggle('is-disabled', disabled);
     }
@@ -3882,6 +3917,7 @@
     state.outroDuration = parseDurationSec(s.outroDuration, 3);
 
     state.ctaEnabled = s.ctaEnabled !== false;
+    state.likeSubAboveBadge = Boolean(s.likeSubAboveBadge);
     state.likeSubEvery5Min = s.likeSubEvery5Min !== false;
     state.ctaStyle = s.ctaStyle || 'classicCard';
     state.ctaLang = s.ctaLang === 'en' ? 'en' : 'es';
@@ -3944,6 +3980,9 @@
     syncEffectDurationAvailability();
 
     els.ctaEnabledToggle.checked = state.ctaEnabled;
+    if (els.ctaAboveBadgeToggle) {
+      els.ctaAboveBadgeToggle.checked = state.likeSubAboveBadge;
+    }
     if (els.ctaRepeat5MinToggle) {
       els.ctaRepeat5MinToggle.checked = state.likeSubEvery5Min;
     }
@@ -5834,10 +5873,14 @@
     if (els.btnResetCta) {
       els.btnResetCta.addEventListener('click', () => {
         state.ctaEnabled = true;
+        state.likeSubAboveBadge = false;
         state.likeSubEvery5Min = true;
         state.ctaStyle = 'classicCard';
         state.ctaLang = 'es';
         els.ctaEnabledToggle.checked = true;
+        if (els.ctaAboveBadgeToggle) {
+          els.ctaAboveBadgeToggle.checked = false;
+        }
         if (els.ctaRepeat5MinToggle) {
           els.ctaRepeat5MinToggle.checked = true;
         }
@@ -5870,6 +5913,14 @@
       state.ctaEnabled = els.ctaEnabledToggle.checked;
       syncCtaSubControls();
     });
+    if (els.ctaAboveBadgeToggle) {
+      els.ctaAboveBadgeToggle.addEventListener('change', () => {
+        state.likeSubAboveBadge = els.ctaAboveBadgeToggle.checked;
+        if (state.ctaEnabled && !state.isExporting) {
+          state.manualCtaTestStartSec = performance.now() / 1000;
+        }
+      });
+    }
     if (els.ctaRepeat5MinToggle) {
       els.ctaRepeat5MinToggle.addEventListener('change', () => {
         state.likeSubEvery5Min = els.ctaRepeat5MinToggle.checked;

@@ -285,6 +285,7 @@ function sanitizeSettingsForFirestore(s) {
     outroEffect: validOutro.includes(s.outroEffect) ? s.outroEffect : 'fade',
     outroDuration: clampNum(s.outroDuration, 0, 20, 3),
     ctaEnabled: Boolean(s.ctaEnabled),
+    likeSubAboveBadge: Boolean(s.likeSubAboveBadge),
     likeSubEvery5Min: s.likeSubEvery5Min !== false,
     ctaStyle: cleanStr(s.ctaStyle || 'classicCard', 64, 'classicCard') || 'classicCard',
     ctaLang: s.ctaLang === 'en' ? 'en' : 'es',

@@ -306,8 +306,32 @@
   }
 
   /**
-   * Dibuja el Call-to-Action animado emergiendo desde detrás de la cápsula de la insignia.
-   * Debe llamarse JUSTO ANTES de dibujar la insignia (para quedar detrás de ella al salir y entrar).
+   * Calcula las coordenadas verticales de reposo (`restY`) y ocultamiento (`hiddenY`)
+   * para que el CTA aparezca debajo (por defecto) o arriba (`aboveBadge = true`) de la insignia,
+   * protegiendo siempre los bordes superior e inferior del canvas para evitar recortes.
+   */
+  function computeVerticalBand(o, itemHeight, gapMultiplier = 1, hiddenInset = 4) {
+    const { badgeRect, badgeBottom, gapBelowBadge, aboveBadge, H } = o;
+    const gap = Math.max(6, Math.round(gapBelowBadge * gapMultiplier));
+    const minEdgeMargin = Math.max(8, Math.round(H * 0.012));
+    const maxY = Math.max(minEdgeMargin, H - itemHeight - minEdgeMargin);
+
+    if (aboveBadge) {
+      const rawRestY = badgeRect.pillY - gap - itemHeight;
+      const restY = Math.max(minEdgeMargin, rawRestY);
+      const hiddenY = Math.min(badgeRect.pillY + hiddenInset, badgeRect.pillY + badgeRect.pillH * 0.45);
+      return { restY, hiddenY };
+    }
+
+    const rawRestY = badgeBottom + gap;
+    const restY = Math.min(maxY, rawRestY);
+    const hiddenY = badgeBottom - itemHeight - hiddenInset;
+    return { restY, hiddenY };
+  }
+
+  /**
+   * Dibuja el Call-to-Action animado emergiendo desde detrás de la cápsula de la insignia
+   * (hacia abajo por defecto, o hacia arriba cuando `aboveBadge` es true).
    */
   function drawAnimatedCTA(ctx, opts) {
     const {
@@ -319,6 +343,7 @@
       H,
       isVertical,
       accent,
+      aboveBadge = false,
     } = opts;
 
     if (localT === null || localT < 0 || localT > CTA_DURATION) return;
@@ -331,12 +356,23 @@
     const ctaH = Math.min(maxCtaH, Math.round(badgeRect.pillH * (isVertical ? 0.72 : 0.74)));
     const fontSize = Math.max(12, Math.round(ctaH * 0.42));
     const iconSize = Math.round(ctaH * 0.54);
+    const minEdgeMargin = Math.max(8, Math.round(H * 0.012));
 
-    // Clip estrictamente por debajo de la mitad inferior de la cápsula de la insignia
-    // para que emerja y se esconda limpiamente desde detrás de ella
+    // Clip limpio respecto a la mitad de la cápsula de la insignia para emerger desde detrás.
+    // Si está arriba y la insignia está pegada al borde superior, liberamos el clip para no cortar la tarjeta.
     ctx.save();
     ctx.beginPath();
-    ctx.rect(0, badgeRect.pillY + badgeRect.pillH * 0.45, W, H);
+    if (aboveBadge) {
+      const hasRoomAbove = badgeRect.pillY >= ctaH + gapBelowBadge + minEdgeMargin;
+      if (hasRoomAbove) {
+        const clipBottom = badgeRect.pillY + badgeRect.pillH * 0.55;
+        ctx.rect(0, 0, W, Math.max(0, clipBottom));
+      } else {
+        ctx.rect(0, 0, W, H);
+      }
+    } else {
+      ctx.rect(0, badgeRect.pillY + badgeRect.pillH * 0.45, W, H);
+    }
     ctx.clip();
 
     const drawOpts = {
@@ -353,6 +389,7 @@
       H,
       isVertical,
       accent,
+      aboveBadge: Boolean(aboveBadge),
     };
 
     switch (style) {
@@ -406,8 +443,7 @@
     const slide = getSlideProgress(localT);
     if (slide <= 0.001) return;
 
-    const restY = badgeBottom + gapBelowBadge;
-    const hiddenY = badgeBottom - ctaH - 4;
+    const { restY, hiddenY } = computeVerticalBand(o, ctaH);
     const y = hiddenY + (restY - hiddenY) * slide;
 
     const isSubscribePhase = localT >= 2.35;
@@ -530,8 +566,7 @@
     const slide = getSlideProgress(localT);
     if (slide <= 0.001) return;
 
-    const restY = badgeBottom + gapBelowBadge;
-    const hiddenY = badgeBottom - ctaH - 4;
+    const { restY, hiddenY } = computeVerticalBand(o, ctaH);
     const y = hiddenY + (restY - hiddenY) * slide;
 
     const liked = localT >= 1.15;
@@ -657,8 +692,7 @@
     const slide = getSlideProgress(localT);
     if (slide <= 0.001) return;
 
-    const restY = badgeBottom + gapBelowBadge;
-    const hiddenY = badgeBottom - ctaH - 4;
+    const { restY, hiddenY } = computeVerticalBand(o, ctaH);
     const y = hiddenY + (restY - hiddenY) * slide;
 
     const liked = localT >= 1.2;
@@ -786,8 +820,7 @@
     const slide2 = getSlideProgress(localT, 0.25, 0.45, 4.2, 0.48);
     if (slide1 <= 0.001 && slide2 <= 0.001) return;
 
-    const restY = badgeBottom + gapBelowBadge;
-    const hiddenY = badgeBottom - ctaH * 0.8;
+    const { restY, hiddenY } = computeVerticalBand(o, ctaH, 1, Math.round(ctaH * 0.2));
     const liked = localT >= 1.25;
     const subscribed = localT >= 2.7;
 
@@ -876,8 +909,7 @@
     const slide = getSlideProgress(localT);
     if (slide <= 0.001) return;
 
-    const restY = badgeBottom + gapBelowBadge;
-    const hiddenY = badgeBottom - ctaH - 4;
+    const { restY, hiddenY } = computeVerticalBand(o, ctaH);
     const y = hiddenY + (restY - hiddenY) * slide;
 
     const liked = localT >= 1.25;
@@ -1015,8 +1047,7 @@
     const slideSub = getSlideProgress(localT, 0.5, 0.45, 4.18, 0.48);
     if (slideLike <= 0.001 && slideSub <= 0.001) return;
 
-    const restY = badgeBottom + gapBelowBadge;
-    const hiddenY = badgeBottom - ctaH - 4;
+    const { restY, hiddenY } = computeVerticalBand(o, ctaH);
     const liked = localT >= 1.25;
     const subscribed = localT >= 2.65;
 
@@ -1172,8 +1203,7 @@
     const slide = getSlideProgress(localT);
     if (slide <= 0.001) return;
 
-    const restY = badgeBottom + gapBelowBadge;
-    const hiddenY = badgeBottom - ctaH - 4;
+    const { restY, hiddenY } = computeVerticalBand(o, ctaH);
     const y = hiddenY + (restY - hiddenY) * slide;
 
     const liked = localT >= 1.25;
@@ -1267,8 +1297,7 @@
     const slide = getSlideProgress(localT);
     if (slide <= 0.001) return;
 
-    const restY = badgeBottom + gapBelowBadge;
-    const hiddenY = badgeBottom - ctaH - 4;
+    const { restY, hiddenY } = computeVerticalBand(o, ctaH);
     const y = hiddenY + (restY - hiddenY) * slide;
 
     const liked = localT >= 1.2;
@@ -1360,8 +1389,7 @@
     const slide = getSlideProgress(localT);
     if (slide <= 0.001) return;
 
-    const restY = badgeBottom + gapBelowBadge;
-    const hiddenY = badgeBottom - ctaH - 4;
+    const { restY, hiddenY } = computeVerticalBand(o, ctaH);
     const y = hiddenY + (restY - hiddenY) * slide;
 
     const liked = localT >= 1.25;
@@ -1438,8 +1466,7 @@
     const slide = getSlideProgress(localT);
     if (slide <= 0.001) return;
 
-    const restY = badgeBottom + gapBelowBadge;
-    const hiddenY = badgeBottom - ctaH - 4;
+    const { restY, hiddenY } = computeVerticalBand(o, ctaH);
     const y = hiddenY + (restY - hiddenY) * slide;
 
     const liked = localT >= 1.25;
@@ -1510,8 +1537,7 @@
     const slide = getSlideProgress(localT);
     if (slide <= 0.001) return;
 
-    const restY = badgeBottom + gapBelowBadge;
-    const hiddenY = badgeBottom - ctaH - 4;
+    const { restY, hiddenY } = computeVerticalBand(o, ctaH);
     const y = hiddenY + (restY - hiddenY) * slide;
 
     const liked = localT >= 1.35;
@@ -1648,8 +1674,7 @@
     if (slide <= 0.001) return;
 
     const compactH = Math.round(ctaH * 0.84);
-    const restY = badgeBottom + Math.max(6, Math.round(gapBelowBadge * 0.85));
-    const hiddenY = badgeBottom - compactH - 4;
+    const { restY, hiddenY } = computeVerticalBand(o, compactH, 0.85);
     const y = hiddenY + (restY - hiddenY) * slide;
 
     const liked = localT >= 1.2;
