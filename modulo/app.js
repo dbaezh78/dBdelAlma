@@ -4142,8 +4142,42 @@
 
     els.projectsList.innerHTML = '';
     filtered.forEach((proj) => {
+      let isOpening = false;
+      const openProject = async () => {
+        if (isOpening) return;
+        isOpening = true;
+        els.projectsModal.classList.add('hidden');
+        try {
+          if (proj.source === 'cloud') {
+            await loadCloudProjectRecord(proj);
+          } else {
+            const fullRecord = await window.DBVideoProjects.getProject(proj.id);
+            if (fullRecord) {
+              await applyLoadedProjectRecord({ ...fullRecord, source: 'local' });
+            }
+          }
+        } finally {
+          isOpening = false;
+        }
+      };
+
       const card = document.createElement('div');
       card.className = 'project-item';
+      card.setAttribute('role', 'button');
+      card.tabIndex = 0;
+      card.title = `Abrir proyecto "${proj.name || 'Sin título'}"`;
+      card.addEventListener('click', () => {
+        openProject();
+      });
+      card.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openProject();
+        }
+      });
+
+      const thumbWrap = document.createElement('div');
+      thumbWrap.className = 'project-thumb-wrap';
 
       const img = document.createElement('img');
       img.className = 'project-thumb';
@@ -4151,7 +4185,18 @@
       img.src =
         proj.thumbnailDataUrl ||
         'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="320" height="180"%3E%3Crect width="320" height="180" fill="%23141210"/%3E%3C/svg%3E';
-      card.appendChild(img);
+      thumbWrap.appendChild(img);
+
+      const thumbOverlay = document.createElement('div');
+      thumbOverlay.className = 'project-thumb-overlay';
+      thumbOverlay.setAttribute('aria-hidden', 'true');
+      const thumbBadge = document.createElement('span');
+      thumbBadge.className = 'project-thumb-badge';
+      thumbBadge.textContent = '▶ Abrir proyecto';
+      thumbOverlay.appendChild(thumbBadge);
+      thumbWrap.appendChild(thumbOverlay);
+
+      card.appendChild(thumbWrap);
 
       const body = document.createElement('div');
       body.className = 'project-body';
@@ -4208,16 +4253,9 @@
       loadBtn.type = 'button';
       loadBtn.className = 'btn-load-proj';
       loadBtn.textContent = 'Cargar proyecto';
-      loadBtn.addEventListener('click', async () => {
-        els.projectsModal.classList.add('hidden');
-        if (proj.source === 'cloud') {
-          await loadCloudProjectRecord(proj);
-        } else {
-          const fullRecord = await window.DBVideoProjects.getProject(proj.id);
-          if (fullRecord) {
-            await applyLoadedProjectRecord({ ...fullRecord, source: 'local' });
-          }
-        }
+      loadBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openProject();
       });
 
       const delBtn = document.createElement('button');
@@ -4225,7 +4263,8 @@
       delBtn.className = 'btn-del-proj';
       delBtn.textContent = '🗑';
       delBtn.title = 'Eliminar proyecto';
-      delBtn.addEventListener('click', async () => {
+      delBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
         const targetLabel =
           proj.source === 'cloud'
             ? `¿Eliminar el proyecto "${proj.name}" de la nube (Firebase) y de la caché local?`
