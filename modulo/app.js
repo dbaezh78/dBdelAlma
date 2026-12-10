@@ -106,7 +106,7 @@
   const SCRIPT_FONTS = new Set(['Great Vibes', 'Dancing Script', 'Alex Brush', 'Pacifico']);
   const ATTR_STORAGE_KEY = 'dbdelalma_mp4_attributes_v1';
   const LOCAL_SAVE_THRESHOLD_BYTES = 30 * 1024 * 1024; // 30 MB
-  const STREAM_TO_DISK_THRESHOLD_BYTES = 120 * 1024 * 1024; // 120 MB: streaming directo a disco sin saturar RAM
+  const STREAM_TO_DISK_THRESHOLD_BYTES = 350 * 1024 * 1024; // 350 MB: búfer temporal en disco (OPFS) sin saturar RAM
 
   const DEFAULT_ATTRIBUTES = {
     artist: 'Carlos David Baez',
@@ -3369,18 +3369,50 @@
     }
 
     if (handle) {
+      let writable = null;
       try {
-        const writable = await handle.createWritable();
+        writable = await handle.createWritable();
         await writable.write(blob);
         await writable.close();
+        writable = null;
         return { method: 'fsa', fileName: handle.name || filename };
       } catch (writeErr) {
+        if (writable) {
+          await writable.abort().catch(() => {});
+        }
         console.warn('No se pudo escribir con File System Access API, usando descarga directa:', writeErr);
       }
     }
 
     triggerBlobDownload(blob, filename);
     return { method: 'download', fileName: filename };
+  }
+
+  async function createTempOpfsStream(tempName) {
+    if (!navigator.storage || typeof navigator.storage.getDirectory !== 'function') {
+      return null;
+    }
+    try {
+      const root = await navigator.storage.getDirectory();
+      const fileHandle = await root.getFileHandle(tempName, { create: true });
+      const writable = await fileHandle.createWritable();
+      return {
+        root,
+        tempName,
+        fileHandle,
+        writable,
+        async cleanup() {
+          try {
+            await root.removeEntry(tempName);
+          } catch {
+            // Ya eliminado
+          }
+        },
+      };
+    } catch (err) {
+      console.warn('OPFS no disponible para búfer en disco, usando memoria estándar:', err);
+      return null;
+    }
   }
 
   async function buildProjectJsonBlob(cleanName, localThumb, settingsSnapshot) {
@@ -4668,10 +4700,11 @@
     a.download = filename;
     document.body.appendChild(a);
     a.click();
+    const revokeDelayMs = blob && blob.size > LOCAL_SAVE_THRESHOLD_BYTES ? 15000 : 2500;
     setTimeout(() => {
-      document.body.removeChild(a);
+      if (a.parentNode) document.body.removeChild(a);
       URL.revokeObjectURL(url);
-    }, 1500);
+    }, revokeDelayMs);
   }
 
   async function startExportMp4() {
@@ -4711,8 +4744,8 @@
       directDiskHandle = await pickLocalFileHandle(filename, 'Video MP4', 'video/mp4', '.mp4');
     }
 
-    const useDirectDiskStreaming = Boolean(
-      directDiskHandle && isNativeMp4 && estimatedMp4Bytes > STREAM_TO_DISK_THRESHOLD_BYTES
+    const useOpfsDiskBuffer = Boolean(
+      isNativeMp4 && estimatedMp4Bytes > STREAM_TO_DISK_THRESHOLD_BYTES
     );
 
     state.isExporting = true;
@@ -4722,18 +4755,19 @@
     setPlaybackStatus(`Renderizando ${filename}...`, 'recording');
     setExportProgress(
       0,
-      useDirectDiskStreaming
-        ? 'Iniciando grabación con escritura directa en disco local (sin saturar RAM)...'
+      useOpfsDiskBuffer
+        ? 'Iniciando grabación con búfer en disco local (sin saturar RAM)...'
         : 'Iniciando captura de video y audio sincronizado...'
     );
 
     let exportStream = null;
     let exportAudioCtx = null;
-    let streamingWritable = null;
+    let opfsTemp = null;
+    let opfsWriteFailed = false;
 
     try {
-      if (useDirectDiskStreaming) {
-        streamingWritable = await directDiskHandle.createWritable();
+      if (useOpfsDiskBuffer) {
+        opfsTemp = await createTempOpfsStream(`db_export_${Date.now()}.mp4`);
       }
 
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -4775,10 +4809,16 @@
       let streamWriteChain = Promise.resolve();
       recorder.ondataavailable = (e) => {
         if (!e.data || e.data.size <= 0) return;
-        if (streamingWritable) {
+        if (opfsTemp && !opfsWriteFailed) {
           const piece = e.data;
           streamedBytes += piece.size;
-          streamWriteChain = streamWriteChain.then(() => streamingWritable.write(piece));
+          streamWriteChain = streamWriteChain
+            .then(() => opfsTemp.writable.write(piece))
+            .catch((writeErr) => {
+              console.warn('Error escribiendo fragmento en OPFS, cambiando a memoria:', writeErr);
+              opfsWriteFailed = true;
+              chunks.push(piece);
+            });
         } else {
           chunks.push(e.data);
         }
@@ -4872,27 +4912,48 @@
 
       await recordingFinished;
 
-      if (streamingWritable) {
+      if (opfsTemp) {
         await streamWriteChain;
         if (state.exportCancelled) {
-          await streamingWritable.abort().catch(() => {});
-          streamingWritable = null;
+          await opfsTemp.writable.abort().catch(() => {});
+          await opfsTemp.cleanup();
+          opfsTemp = null;
           showAlert('Renderizado cancelado.', 'info');
           els.progressPanel.classList.add('hidden');
           return;
         }
-        await streamingWritable.close();
-        streamingWritable = null;
-        const savedDiskName = (directDiskHandle && directDiskHandle.name) || filename;
-        setExportProgress(100, `¡Listo! Guardado en tu PC: ${savedDiskName}`);
-        showAlert(
-          `💾 Video mayor a 30 MB guardado directamente en tu PC: "${savedDiskName}" (${(
-            streamedBytes /
-            (1024 * 1024)
-          ).toFixed(1)} MB) mediante escritura directa en disco (sin saturar la RAM).`,
-          'success'
-        );
-        return;
+        if (!opfsWriteFailed) {
+          await opfsTemp.writable.close();
+          const diskBackedFile = await opfsTemp.fileHandle.getFile();
+          const tempCleanupRef = opfsTemp;
+          opfsTemp = null;
+          setExportProgress(96, `Guardando ${filename} en tu PC...`);
+          const saveRes = await saveBlobLocallyToPC(
+            diskBackedFile,
+            filename,
+            directDiskHandle,
+            null
+          );
+          if (saveRes.method === 'fsa') {
+            await tempCleanupRef.cleanup();
+          } else {
+            // Dar margen al navegador para completar la descarga desde el archivo en disco
+            setTimeout(() => {
+              tempCleanupRef.cleanup();
+            }, 60000);
+          }
+          const finalSizeMB = ((diskBackedFile.size || streamedBytes) / (1024 * 1024)).toFixed(1);
+          setExportProgress(100, `¡Listo! Guardado en tu PC: ${saveRes.fileName}`);
+          showAlert(
+            `💾 Video mayor a 30 MB guardado directamente en tu PC: "${saveRes.fileName}" (${finalSizeMB} MB) mediante búfer en disco (sin saturar la RAM).`,
+            'success'
+          );
+          return;
+        } else {
+          await opfsTemp.writable.abort().catch(() => {});
+          await opfsTemp.cleanup();
+          opfsTemp = null;
+        }
       }
 
       if (state.exportCancelled) {
@@ -4959,9 +5020,10 @@
         );
       }
     } catch (err) {
-      if (streamingWritable) {
-        await streamingWritable.abort().catch(() => {});
-        streamingWritable = null;
+      if (opfsTemp) {
+        await opfsTemp.writable.abort().catch(() => {});
+        await opfsTemp.cleanup();
+        opfsTemp = null;
       }
       console.error('Error en exportación:', err);
       showAlert(
