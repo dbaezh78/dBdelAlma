@@ -317,6 +317,7 @@
     projectsModal: document.getElementById('projectsModal'),
     btnCloseProjectsModal: document.getElementById('btnCloseProjectsModal'),
     projectsSearchInput: document.getElementById('projectsSearchInput'),
+    projectsCategoryTabs: document.getElementById('projectsCategoryTabs'),
     projectsList: document.getElementById('projectsList'),
 
     btnFormat16x9: document.getElementById('btnFormat16x9'),
@@ -503,6 +504,7 @@
   let channelFontPickerApi = null;
   let visualizerPickerApi = null;
   let cachedProjectsForModal = [];
+  let activeProjectsCategoryKey = '__all__';
   let cachedCloudProjectsLive = [];
   let unsubscribeCloudProjects = null;
 
@@ -4096,6 +4098,199 @@
     }
   }
 
+  const UNCATEGORIZED_KEY = '__uncategorized__';
+  const UNCATEGORIZED_LABEL = 'Sin categoría';
+
+  function getProjectCategoryInfo(proj) {
+    const raw = (
+      proj?.settings?.channelName ||
+      proj?.badgeTitle ||
+      proj?.badgeText ||
+      ''
+    )
+      .trim()
+      .replace(/\s+/g, ' ');
+    if (!raw) {
+      return { key: UNCATEGORIZED_KEY, label: UNCATEGORIZED_LABEL };
+    }
+    const key = raw
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    return { key, label: raw };
+  }
+
+  function sortCategoryEntries(entries) {
+    return entries.sort((a, b) => {
+      if (a.key === UNCATEGORIZED_KEY) return 1;
+      if (b.key === UNCATEGORIZED_KEY) return -1;
+      return a.label.localeCompare(b.label, 'es', { sensitivity: 'base' });
+    });
+  }
+
+  function buildProjectCardElement(proj) {
+    let isOpening = false;
+    const openProject = async () => {
+      if (isOpening) return;
+      isOpening = true;
+      els.projectsModal.classList.add('hidden');
+      try {
+        if (proj.source === 'cloud') {
+          await loadCloudProjectRecord(proj);
+        } else {
+          const fullRecord = await window.DBVideoProjects.getProject(proj.id);
+          if (fullRecord) {
+            await applyLoadedProjectRecord({ ...fullRecord, source: 'local' });
+          }
+        }
+      } finally {
+        isOpening = false;
+      }
+    };
+
+    const card = document.createElement('div');
+    card.className = 'project-item';
+    card.setAttribute('role', 'button');
+    card.tabIndex = 0;
+    card.title = `Abrir proyecto "${proj.name || 'Sin título'}"`;
+    card.addEventListener('click', () => {
+      openProject();
+    });
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openProject();
+      }
+    });
+
+    // Miniatura 16:9 completa sin recortes + overlay discreto en hover
+    const thumbWrap = document.createElement('div');
+    thumbWrap.className = 'project-thumb-wrap';
+
+    const img = document.createElement('img');
+    img.className = 'project-thumb';
+    img.alt = proj.name || 'Vista previa';
+    img.src =
+      proj.thumbnailDataUrl ||
+      'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="320" height="180"%3E%3Crect width="320" height="180" fill="%23141210"/%3E%3C/svg%3E';
+    thumbWrap.appendChild(img);
+
+    const thumbOverlay = document.createElement('div');
+    thumbOverlay.className = 'project-thumb-overlay';
+    thumbOverlay.setAttribute('aria-hidden', 'true');
+    const thumbBadge = document.createElement('span');
+    thumbBadge.className = 'project-thumb-badge';
+    thumbBadge.textContent = 'Abrir proyecto';
+    thumbOverlay.appendChild(thumbBadge);
+    thumbWrap.appendChild(thumbOverlay);
+
+    card.appendChild(thumbWrap);
+
+    // Una sola fila compacta debajo de la imagen: Nombre | Nube/Local | Formato | Borrar
+    const footerRow = document.createElement('div');
+    footerRow.className = 'project-footer-row';
+
+    const title = document.createElement('h3');
+    title.className = 'project-title';
+    title.textContent = proj.name || 'Sin título';
+    title.title = proj.name || 'Sin título';
+    footerRow.appendChild(title);
+
+    const inlineBadges = document.createElement('div');
+    inlineBadges.className = 'project-inline-badges';
+
+    const srcBadge = document.createElement('span');
+    srcBadge.className = `project-source-badge ${proj.source === 'cloud' ? 'cloud' : 'local'}`;
+    srcBadge.textContent = proj.source === 'cloud' ? 'Nube' : 'Local';
+    inlineBadges.appendChild(srcBadge);
+
+    const fmtTag = document.createElement('span');
+    fmtTag.className = 'project-tag';
+    fmtTag.textContent = proj.settings?.format || '16:9';
+    inlineBadges.appendChild(fmtTag);
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'btn-del-proj-icon';
+    delBtn.textContent = '🗑️';
+    delBtn.title = 'Eliminar proyecto';
+    delBtn.setAttribute('aria-label', `Eliminar proyecto ${proj.name || ''}`);
+    delBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const targetLabel =
+        proj.source === 'cloud'
+          ? `¿Eliminar el proyecto "${proj.name}" de la nube (Firebase) y de la caché local?`
+          : `¿Eliminar el proyecto local "${proj.name}"?`;
+      if (!window.confirm(targetLabel)) return;
+      try {
+        if (proj.source === 'cloud' && window.DBVideoCloud && state.cloudUser) {
+          await window.DBVideoCloud.deleteProject(proj);
+        }
+        await window.DBVideoProjects.deleteProject(proj.id).catch(() => {});
+        if (state.currentProjectId === proj.id) {
+          state.currentProjectId = null;
+        }
+        await openProjectsModal(true);
+        showAlert(`Proyecto "${proj.name}" eliminado.`, 'info');
+      } catch (err) {
+        showAlert(
+          `No se pudo eliminar el proyecto: ${err instanceof Error ? err.message : String(err)}`,
+          'error'
+        );
+      }
+    });
+    inlineBadges.appendChild(delBtn);
+
+    footerRow.appendChild(inlineBadges);
+    card.appendChild(footerRow);
+    return card;
+  }
+
+  function renderProjectsCategoryTabs(allCategories, totalCount) {
+    if (!els.projectsCategoryTabs) return;
+    els.projectsCategoryTabs.innerHTML = '';
+
+    if (totalCount === 0) return;
+
+    // Si la categoría activa ya no existe (p. ej. tras borrar su último proyecto), volver a "Todas"
+    if (
+      activeProjectsCategoryKey !== '__all__' &&
+      !allCategories.some((c) => c.key === activeProjectsCategoryKey)
+    ) {
+      activeProjectsCategoryKey = '__all__';
+    }
+
+    const tabsData = [
+      { key: '__all__', label: 'Todas', count: totalCount },
+      ...allCategories.map((c) => ({ key: c.key, label: c.label, count: c.count })),
+    ];
+
+    tabsData.forEach((tab) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.role = 'tab';
+      const isActive = activeProjectsCategoryKey === tab.key;
+      btn.className = `projects-cat-pill${isActive ? ' active' : ''}`;
+      btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+
+      const labelSpan = document.createElement('span');
+      labelSpan.textContent = tab.label;
+      btn.appendChild(labelSpan);
+
+      const countSpan = document.createElement('span');
+      countSpan.className = 'projects-cat-count';
+      countSpan.textContent = String(tab.count);
+      btn.appendChild(countSpan);
+
+      btn.addEventListener('click', () => {
+        activeProjectsCategoryKey = tab.key;
+        renderProjectsModalList();
+      });
+
+      els.projectsCategoryTabs.appendChild(btn);
+    });
+  }
+
   function renderProjectsModalList() {
     const rawQuery = (els.projectsSearchInput ? els.projectsSearchInput.value : '')
       .toLowerCase()
@@ -4104,12 +4299,32 @@
       .trim();
 
     if (cachedProjectsForModal.length === 0) {
+      if (els.projectsCategoryTabs) els.projectsCategoryTabs.innerHTML = '';
       els.projectsList.innerHTML =
         '<div class="projects-empty">Aún no tienes proyectos guardados. Configura tu canción y pulsa <strong>"💾 Guardar Proyecto"</strong> arriba.</div>';
       return;
     }
 
+    // 1) Calcular categorías dinámicas a partir de todas las insignias existentes
+    const categorySummaryMap = new Map();
+    cachedProjectsForModal.forEach((proj) => {
+      const cat = getProjectCategoryInfo(proj);
+      const existing = categorySummaryMap.get(cat.key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        categorySummaryMap.set(cat.key, { key: cat.key, label: cat.label, count: 1 });
+      }
+    });
+    const sortedCategories = sortCategoryEntries(Array.from(categorySummaryMap.values()));
+    renderProjectsCategoryTabs(sortedCategories, cachedProjectsForModal.length);
+
+    // 2) Filtrar por categoría activa + texto del buscador
     const filtered = cachedProjectsForModal.filter((proj) => {
+      const cat = getProjectCategoryInfo(proj);
+      if (activeProjectsCategoryKey !== '__all__' && cat.key !== activeProjectsCategoryKey) {
+        return false;
+      }
       if (!rawQuery) return true;
       const dateStr = proj.updatedAt
         ? new Date(proj.updatedAt).toLocaleDateString('es-DO', {
@@ -4123,8 +4338,9 @@
       const haystack = [
         proj.name || '',
         proj.settings?.songTitle || '',
-        proj.settings?.channelName || '',
+        cat.label,
         proj.settings?.format || '',
+        proj.source === 'cloud' ? 'nube' : 'local',
         VISUALIZER_LABELS[proj.settings?.visualizerStyle] || '',
         dateStr,
       ]
@@ -4136,163 +4352,61 @@
     });
 
     if (filtered.length === 0) {
-      els.projectsList.innerHTML = `<div class="projects-empty">No se encontraron proyectos que coincidan con <strong>"${els.projectsSearchInput.value}"</strong>.</div>`;
+      els.projectsList.innerHTML = '';
+      const empty = document.createElement('div');
+      empty.className = 'projects-empty';
+      empty.textContent = rawQuery
+        ? `No se encontraron proyectos que coincidan con "${els.projectsSearchInput.value}".`
+        : 'No hay proyectos en esta categoría.';
+      els.projectsList.appendChild(empty);
       return;
     }
 
-    els.projectsList.innerHTML = '';
+    // 3) Agrupar resultados filtrados bajo su encabezado de categoría / insignia
+    const groupedMap = new Map();
     filtered.forEach((proj) => {
-      let isOpening = false;
-      const openProject = async () => {
-        if (isOpening) return;
-        isOpening = true;
-        els.projectsModal.classList.add('hidden');
-        try {
-          if (proj.source === 'cloud') {
-            await loadCloudProjectRecord(proj);
-          } else {
-            const fullRecord = await window.DBVideoProjects.getProject(proj.id);
-            if (fullRecord) {
-              await applyLoadedProjectRecord({ ...fullRecord, source: 'local' });
-            }
-          }
-        } finally {
-          isOpening = false;
-        }
-      };
-
-      const card = document.createElement('div');
-      card.className = 'project-item';
-      card.setAttribute('role', 'button');
-      card.tabIndex = 0;
-      card.title = `Abrir proyecto "${proj.name || 'Sin título'}"`;
-      card.addEventListener('click', () => {
-        openProject();
-      });
-      card.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          openProject();
-        }
-      });
-
-      const thumbWrap = document.createElement('div');
-      thumbWrap.className = 'project-thumb-wrap';
-
-      const img = document.createElement('img');
-      img.className = 'project-thumb';
-      img.alt = proj.name || 'Vista previa';
-      img.src =
-        proj.thumbnailDataUrl ||
-        'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="320" height="180"%3E%3Crect width="320" height="180" fill="%23141210"/%3E%3C/svg%3E';
-      thumbWrap.appendChild(img);
-
-      const thumbOverlay = document.createElement('div');
-      thumbOverlay.className = 'project-thumb-overlay';
-      thumbOverlay.setAttribute('aria-hidden', 'true');
-      const thumbBadge = document.createElement('span');
-      thumbBadge.className = 'project-thumb-badge';
-      thumbBadge.textContent = '▶ Abrir proyecto';
-      thumbOverlay.appendChild(thumbBadge);
-      thumbWrap.appendChild(thumbOverlay);
-
-      card.appendChild(thumbWrap);
-
-      const body = document.createElement('div');
-      body.className = 'project-body';
-
-      const title = document.createElement('h3');
-      title.className = 'project-title';
-      title.textContent = proj.name || 'Sin título';
-      body.appendChild(title);
-
-      const dateStr = proj.updatedAt
-        ? new Date(proj.updatedAt).toLocaleDateString('es-DO', {
-            day: 'numeric',
-            month: 'short',
-            hour: '2-digit',
-            minute: '2-digit',
-          })
-        : '';
-
-      const meta = document.createElement('div');
-      meta.className = 'project-meta';
-
-      const srcBadge = document.createElement('span');
-      srcBadge.className = `project-source-badge ${proj.source === 'cloud' ? 'cloud' : 'local'}`;
-      srcBadge.textContent = proj.source === 'cloud' ? '☁️ Nube' : '💾 Local';
-      meta.appendChild(srcBadge);
-
-      const fmtTag = document.createElement('span');
-      fmtTag.className = 'project-tag';
-      fmtTag.textContent = proj.settings?.format || '16:9';
-      meta.appendChild(fmtTag);
-
-      const vizTag = document.createElement('span');
-      vizTag.className = 'project-tag';
-      vizTag.textContent = VISUALIZER_LABELS[proj.settings?.visualizerStyle] || 'Barras Clásicas';
-      meta.appendChild(vizTag);
-
-      if (proj.settings?.channelName) {
-        const chSpan = document.createElement('span');
-        chSpan.textContent = proj.settings.channelName;
-        meta.appendChild(chSpan);
+      const cat = getProjectCategoryInfo(proj);
+      const bucket = groupedMap.get(cat.key);
+      if (bucket) {
+        bucket.items.push(proj);
+      } else {
+        groupedMap.set(cat.key, { key: cat.key, label: cat.label, items: [proj] });
       }
+    });
+    const orderedGroups = sortCategoryEntries(Array.from(groupedMap.values()));
 
-      if (dateStr) {
-        const dtSpan = document.createElement('span');
-        dtSpan.textContent = dateStr;
-        meta.appendChild(dtSpan);
-      }
-      body.appendChild(meta);
+    els.projectsList.innerHTML = '';
+    orderedGroups.forEach((group) => {
+      const section = document.createElement('section');
+      section.className = 'projects-group';
 
-      const actions = document.createElement('div');
-      actions.className = 'project-actions';
+      const header = document.createElement('div');
+      header.className = 'projects-group-header';
 
-      const loadBtn = document.createElement('button');
-      loadBtn.type = 'button';
-      loadBtn.className = 'btn-load-proj';
-      loadBtn.textContent = 'Cargar proyecto';
-      loadBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        openProject();
+      const dot = document.createElement('span');
+      dot.className = 'projects-group-dot';
+      header.appendChild(dot);
+
+      const h3 = document.createElement('h3');
+      h3.className = 'projects-group-title';
+      h3.textContent = group.label;
+      header.appendChild(h3);
+
+      const countBadge = document.createElement('span');
+      countBadge.className = 'projects-group-count';
+      countBadge.textContent = String(group.items.length);
+      header.appendChild(countBadge);
+
+      section.appendChild(header);
+
+      const grid = document.createElement('div');
+      grid.className = 'projects-group-grid';
+      group.items.forEach((proj) => {
+        grid.appendChild(buildProjectCardElement(proj));
       });
+      section.appendChild(grid);
 
-      const delBtn = document.createElement('button');
-      delBtn.type = 'button';
-      delBtn.className = 'btn-del-proj';
-      delBtn.textContent = '🗑';
-      delBtn.title = 'Eliminar proyecto';
-      delBtn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        const targetLabel =
-          proj.source === 'cloud'
-            ? `¿Eliminar el proyecto "${proj.name}" de la nube (Firebase) y de la caché local?`
-            : `¿Eliminar el proyecto local "${proj.name}"?`;
-        if (!window.confirm(targetLabel)) return;
-        try {
-          if (proj.source === 'cloud' && window.DBVideoCloud && state.cloudUser) {
-            await window.DBVideoCloud.deleteProject(proj);
-          }
-          await window.DBVideoProjects.deleteProject(proj.id).catch(() => {});
-          if (state.currentProjectId === proj.id) {
-            state.currentProjectId = null;
-          }
-          await openProjectsModal();
-          showAlert(`Proyecto "${proj.name}" eliminado.`, 'info');
-        } catch (err) {
-          showAlert(
-            `No se pudo eliminar el proyecto: ${err instanceof Error ? err.message : String(err)}`,
-            'error'
-          );
-        }
-      });
-
-      actions.appendChild(loadBtn);
-      actions.appendChild(delBtn);
-      body.appendChild(actions);
-      card.appendChild(body);
-      els.projectsList.appendChild(card);
+      els.projectsList.appendChild(section);
     });
   }
 
@@ -4384,10 +4498,13 @@
     }
   }
 
-  async function openProjectsModal() {
+  async function openProjectsModal(preserveFilters = false) {
     els.projectsModal.classList.remove('hidden');
-    if (els.projectsSearchInput) {
-      els.projectsSearchInput.value = '';
+    if (preserveFilters !== true) {
+      activeProjectsCategoryKey = '__all__';
+      if (els.projectsSearchInput) {
+        els.projectsSearchInput.value = '';
+      }
     }
     els.projectsList.innerHTML =
       '<div class="projects-empty">Cargando proyectos de la nube y caché local...</div>';
