@@ -36,10 +36,18 @@ import {
   saveUserPreferencesCloud,
   subscribeToUserPreferences,
 } from './services/preferencesService';
+import {
+  loadLocalSongIdeasAsync,
+  loadLocalSongIdeasSync,
+  saveLocalSongIdeas,
+  saveSongIdeasCloud,
+  subscribeToSongIdeas,
+} from './services/songIdeasService';
 import { BUILTIN_SUNO_TAGS } from './data/sunoCatalog';
 import type {
   Song,
   SongDraft,
+  SongIdeaItem,
   SunoTag,
   SunoTagCategory,
   UserPreferences,
@@ -50,6 +58,7 @@ import { SongEditor } from './components/SongEditor';
 import { SunoTagPanel } from './components/SunoTagPanel';
 import { SunoGuideModal } from './components/SunoGuideModal';
 import { SettingsModal } from './components/SettingsModal';
+import { SongIdeasModal } from './components/SongIdeasModal';
 import type { ColoredLyricsEditorHandle } from './components/ColoredLyricsEditor';
 
 const EMPTY_DRAFT: SongDraft = {
@@ -121,6 +130,13 @@ export default function App() {
   const [songsLoading, setSongsLoading] = useState(true);
   const [customTags, setCustomTags] = useState<SunoTag[]>([]);
   const [firestoreError, setFirestoreError] = useState<string | null>(null);
+
+  // Lista de Ideas (.TXT) por trabajar (sincronizada en Firebase + respaldo local)
+  const [songIdeas, setSongIdeas] = useState<SongIdeaItem[]>([]);
+  const [showIdeasModal, setShowIdeasModal] = useState(false);
+  const [openDetailsSignal, setOpenDetailsSignal] = useState(0);
+  const songIdeasRef = useRef<SongIdeaItem[]>([]);
+  songIdeasRef.current = songIdeas;
 
   // Editor state
   const [selectedSongId, setSelectedSongId] = useState<string | null>(null);
@@ -302,6 +318,68 @@ export default function App() {
     };
   }, [user]);
 
+  // Cargar y sincronizar Lista de Ideas (.TXT) del usuario (localStorage/IndexedDB + Firestore)
+  useEffect(() => {
+    if (!user?.uid) {
+      setSongIdeas([]);
+      return;
+    }
+
+    let cancelled = false;
+    const syncLocal = loadLocalSongIdeasSync(user.uid);
+    if (syncLocal.length > 0) {
+      setSongIdeas(syncLocal);
+    }
+
+    void loadLocalSongIdeasAsync(user.uid).then((asyncLocal) => {
+      if (!cancelled && asyncLocal.length > 0 && songIdeasRef.current.length === 0) {
+        setSongIdeas(asyncLocal);
+      }
+    });
+
+    const unsubIdeas = subscribeToSongIdeas(
+      user.uid,
+      (cloudIdeas) => {
+        if (cancelled) return;
+        if (cloudIdeas === null) {
+          // Primer uso en la nube: si hay ideas guardadas localmente, subirlas automáticamente
+          if (songIdeasRef.current.length > 0) {
+            void saveSongIdeasCloud(user.uid, songIdeasRef.current).catch(() => {});
+          }
+          return;
+        }
+        setSongIdeas(cloudIdeas);
+        void saveLocalSongIdeas(user.uid, cloudIdeas);
+      },
+      (err) => {
+        console.warn('Error sincronizando Lista de Ideas en Firestore:', err);
+      }
+    );
+
+    return () => {
+      cancelled = true;
+      unsubIdeas();
+    };
+  }, [user?.uid]);
+
+  const pendingIdeasCount = useMemo(
+    () => songIdeas.filter((it) => !it.worked).length,
+    [songIdeas]
+  );
+
+  const handleChangeSongIdeas = useCallback(
+    (nextIdeas: SongIdeaItem[]) => {
+      setSongIdeas(nextIdeas);
+      void saveLocalSongIdeas(user?.uid, nextIdeas);
+      if (user?.uid) {
+        void saveSongIdeasCloud(user.uid, nextIdeas).catch((err) => {
+          console.warn('No se pudo guardar Lista de Ideas en Firestore:', err);
+        });
+      }
+    },
+    [user?.uid]
+  );
+
   // Combine custom tags (first) + built-in Suno catalog
   const allTags = useMemo(() => [...customTags, ...BUILTIN_SUNO_TAGS], [customTags]);
 
@@ -390,6 +468,46 @@ export default function App() {
     setMobilePanel('none');
     showToast('Lienzo listo para una nueva canción');
   };
+
+  const handleWorkOnIdeaNow = useCallback(
+    (idea: SongIdeaItem) => {
+      if (
+        hasUnsavedChanges &&
+        !isForeignSong &&
+        !window.confirm(
+          'Tienes cambios sin guardar en la canción actual. ¿Abrir una canción nueva con esta idea?'
+        )
+      ) {
+        return;
+      }
+
+      const nextDraft: SongDraft = {
+        ...EMPTY_DRAFT,
+        title: idea.title,
+        notes: idea.note || '',
+      };
+
+      setSelectedSongId(null);
+      setDraft(nextDraft);
+      setHasUnsavedChanges(true);
+      setMobilePanel('none');
+      setShowIdeasModal(false);
+      if (idea.note.trim()) {
+        setOpenDetailsSignal((n) => n + 1);
+      }
+
+      if (!idea.worked) {
+        const now = Date.now();
+        const updatedIdeas = songIdeasRef.current.map((it) =>
+          it.id === idea.id ? { ...it, worked: true, updatedAt: now } : it
+        );
+        handleChangeSongIdeas(updatedIdeas);
+      }
+
+      showToast(`¡Listo para escribir "${idea.title}"! Marcada como trabajada.`);
+    },
+    [handleChangeSongIdeas, hasUnsavedChanges, isForeignSong, showToast]
+  );
 
   const handleDraftChange = (updated: SongDraft) => {
     if (isForeignSong) return;
@@ -759,6 +877,8 @@ export default function App() {
               currentUserEmail={user.email ?? ''}
               onSelectSong={handleSelectSong}
               onNewSong={handleNewSong}
+              onOpenIdeasModal={() => setShowIdeasModal(true)}
+              pendingIdeasCount={pendingIdeasCount}
               onDeleteSong={handleDeleteSong}
               loading={songsLoading}
               isPinnedOpen={leftPanelOpen}
@@ -809,6 +929,9 @@ export default function App() {
           }}
           leftPanelOpen={leftPanelOpen}
           rightPanelOpen={rightPanelOpen}
+          onOpenIdeasModal={() => setShowIdeasModal(true)}
+          pendingIdeasCount={pendingIdeasCount}
+          openDetailsSignal={openDetailsSignal}
         />
 
         {/* Pestaña lateral compacta derecha cuando Etiquetas está oculto */}
@@ -871,6 +994,16 @@ export default function App() {
         onClose={() => setShowSettings(false)}
         preferences={preferences}
         onChangePreferences={handleChangePreferences}
+        userEmail={user.email ?? ''}
+      />
+
+      {/* Lista de Ideas (.TXT) — Canciones por trabajar */}
+      <SongIdeasModal
+        isOpen={showIdeasModal}
+        onClose={() => setShowIdeasModal(false)}
+        ideas={songIdeas}
+        onChangeIdeas={handleChangeSongIdeas}
+        onWorkNow={handleWorkOnIdeaNow}
         userEmail={user.email ?? ''}
       />
 

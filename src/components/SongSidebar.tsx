@@ -27,6 +27,8 @@ interface SongSidebarProps {
   currentUserEmail: string;
   onSelectSong: (song: Song) => void;
   onNewSong: () => void;
+  onOpenIdeasModal?: () => void;
+  pendingIdeasCount?: number;
   onDeleteSong: (songId: string) => void;
   loading: boolean;
   isPinnedOpen?: boolean;
@@ -89,6 +91,8 @@ export const SongSidebar: React.FC<SongSidebarProps> = ({
   currentUserEmail,
   onSelectSong,
   onNewSong,
+  onOpenIdeasModal,
+  pendingIdeasCount = 0,
   onDeleteSong,
   loading,
   isPinnedOpen = true,
@@ -217,6 +221,25 @@ export const SongSidebar: React.FC<SongSidebarProps> = ({
             </button>
           </div>
         </div>
+
+        {onOpenIdeasModal && (
+          <button
+            type="button"
+            onClick={onOpenIdeasModal}
+            className="w-full px-3 py-1.5 rounded-xl border border-stone-200 bg-stone-50 hover:bg-amber-50 hover:border-amber-300 text-stone-700 hover:text-amber-900 text-xs font-semibold transition flex items-center justify-between gap-2 cursor-pointer"
+            title="Importar y gestionar tu lista de canciones por trabajar desde un archivo .TXT"
+          >
+            <span className="flex items-center gap-1.5 truncate">
+              <FileText className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+              <span className="truncate">Lista de Ideas (.TXT)</span>
+            </span>
+            {pendingIdeasCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold font-mono shrink-0">
+                {pendingIdeasCount}
+              </span>
+            )}
+          </button>
+        )}
 
         <div className="relative">
           <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />

@@ -89,3 +89,12 @@ export interface UserPreferences {
   lyricFont: LyricFontId;
   lyricFontSize: number; // 12..32 px (solo aplica a la letra cantada)
 }
+
+export interface SongIdeaItem {
+  id: string;
+  title: string;
+  note: string;
+  worked: boolean;
+  createdAt: number;
+  updatedAt: number;
+}

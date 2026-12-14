@@ -89,6 +89,9 @@ interface SongEditorProps {
   }) => void;
   leftPanelOpen?: boolean;
   rightPanelOpen?: boolean;
+  onOpenIdeasModal?: () => void;
+  pendingIdeasCount?: number;
+  openDetailsSignal?: number;
 }
 
 const QUICK_TEMPLATE = `[Intro]
@@ -146,11 +149,20 @@ export const SongEditor: React.FC<SongEditorProps> = ({
   onSaveDetectedTagAsCustom,
   leftPanelOpen = true,
   rightPanelOpen = true,
+  onOpenIdeasModal,
+  pendingIdeasCount = 0,
+  openDetailsSignal = 0,
 }) => {
   const [copiedLyrics, setCopiedLyrics] = useState(false);
   const [copiedStyle, setCopiedStyle] = useState(false);
   const [showStylePresets, setShowStylePresets] = useState(false);
   const [showExtraDetails, setShowExtraDetails] = useState(false);
+
+  useEffect(() => {
+    if (openDetailsSignal > 0) {
+      setShowExtraDetails(true);
+    }
+  }, [openDetailsSignal]);
   const [viewMode, setViewMode] = useState<'sections' | 'full' | 'annotated'>('sections');
   const [activeSectionIdx, setActiveSectionIdx] = useState(0);
   const [showAddSectionPicker, setShowAddSectionPicker] = useState(false);
@@ -1005,6 +1017,23 @@ export const SongEditor: React.FC<SongEditorProps> = ({
                       </>
                     )}
                   </button>
+
+                  {onOpenIdeasModal && (
+                    <button
+                      type="button"
+                      onClick={onOpenIdeasModal}
+                      className="text-[11px] font-semibold text-stone-700 hover:text-amber-900 flex items-center gap-1 px-2 py-1 rounded-lg border border-stone-200 bg-white hover:bg-amber-50 hover:border-amber-300 transition cursor-pointer"
+                      title="Abrir lista de ideas de canciones por trabajar (.TXT)"
+                    >
+                      <FileText className="w-3.5 h-3.5 text-amber-600" />
+                      Lista de Ideas (.TXT)
+                      {pendingIdeasCount > 0 && (
+                        <span className="px-1.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-mono">
+                          {pendingIdeasCount}
+                        </span>
+                      )}
+                    </button>
+                  )}
 
                   <button
                     type="button"
