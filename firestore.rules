@@ -83,7 +83,7 @@ rules_version = '2';
 //   - email: string (required, case-insensitively equals request.auth.token.email, immutable)
 //   - theme: string (required, enum: 'light' | 'dark' | 'midnight' | 'sepia')
 //   - lyricFont: string (required, enum: 'mvboli' | 'inter' | 'georgia' | 'playfair' | 'jetbrains' | 'caveat')
-//   - lyricFontSize: int (required, range 12..32)
+//   - lyricFontSize: int (required, range 12..36)
 //   - updatedAt: timestamp (required)
 //
 // Collection: /video_projects/{projectId}
@@ -429,7 +429,7 @@ service cloud.firestore {
              data.lyricFont in ['mvboli', 'inter', 'georgia', 'playfair', 'jetbrains', 'caveat'] &&
              data.lyricFontSize is int &&
              data.lyricFontSize >= 12 &&
-             data.lyricFontSize <= 32 &&
+             data.lyricFontSize <= 36 &&
              data.updatedAt is timestamp;
     }
 

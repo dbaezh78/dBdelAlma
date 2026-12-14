@@ -930,6 +930,9 @@ export default function App() {
           duplicatingCopy={duplicatingCopy}
           lyricFontLabel={activeLyricFontMeta.label.split(' (')[0]}
           lyricFontSize={preferences.lyricFontSize}
+          onChangeLyricFontSize={(nextSize) =>
+            handleChangePreferences({ ...preferences, lyricFontSize: nextSize })
+          }
           userEmail={user.email ?? ''}
           editorRef={editorRef}
           allTags={allTags}

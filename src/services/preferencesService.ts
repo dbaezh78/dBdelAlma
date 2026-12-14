@@ -139,7 +139,7 @@ export function sanitizePreferences(raw: unknown): UserPreferences {
     : DEFAULT_PREFERENCES.lyricFont;
   const rawSize = Number(obj.lyricFontSize);
   const lyricFontSize = Number.isFinite(rawSize)
-    ? Math.max(12, Math.min(32, Math.round(rawSize)))
+    ? Math.max(12, Math.min(36, Math.round(rawSize)))
     : DEFAULT_PREFERENCES.lyricFontSize;
 
   return { theme, lyricFont, lyricFontSize };

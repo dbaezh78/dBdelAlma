@@ -18,6 +18,8 @@ import {
   Layers,
   Cloud,
   Plus,
+  Minus,
+  RotateCcw,
   ArrowUp,
   ArrowDown,
   Trash2,
@@ -77,6 +79,7 @@ interface SongEditorProps {
   duplicatingCopy?: boolean;
   lyricFontLabel?: string;
   lyricFontSize?: number;
+  onChangeLyricFontSize?: (size: number) => void;
   userEmail: string;
   editorRef: React.RefObject<ColoredLyricsEditorHandle | null>;
   allTags: SunoTag[];
@@ -142,6 +145,7 @@ export const SongEditor: React.FC<SongEditorProps> = ({
   duplicatingCopy = false,
   lyricFontLabel = 'MV Boli',
   lyricFontSize = 17,
+  onChangeLyricFontSize,
   userEmail,
   editorRef,
   allTags,
@@ -157,6 +161,26 @@ export const SongEditor: React.FC<SongEditorProps> = ({
   const [copiedStyle, setCopiedStyle] = useState(false);
   const [showStylePresets, setShowStylePresets] = useState(false);
   const [showExtraDetails, setShowExtraDetails] = useState(false);
+  const [fontSizeInput, setFontSizeInput] = useState(String(lyricFontSize));
+
+  useEffect(() => {
+    setFontSizeInput(String(lyricFontSize));
+  }, [lyricFontSize]);
+
+  const applyLyricFontSize = (nextSize: number) => {
+    const clamped = Math.max(12, Math.min(36, Math.round(nextSize)));
+    setFontSizeInput(String(clamped));
+    onChangeLyricFontSize?.(clamped);
+  };
+
+  const commitFontSizeInput = () => {
+    const parsed = Number(fontSizeInput);
+    if (Number.isFinite(parsed) && fontSizeInput.trim() !== '') {
+      applyLyricFontSize(parsed);
+    } else {
+      setFontSizeInput(String(lyricFontSize));
+    }
+  };
 
   useEffect(() => {
     if (openDetailsSignal > 0) {
@@ -1185,8 +1209,84 @@ export const SongEditor: React.FC<SongEditorProps> = ({
                 <span className="text-[#e06c28] italic">[Voz / Dirección]</span>
                 <span className="text-emerald-700 italic font-medium">[Instrumentos]</span>
                 <span className="text-violet-700 font-medium">[pause / beat rest]</span>
-                <span className="font-song text-stone-950 text-xs">
-                  Letra ({lyricFontLabel} • {lyricFontSize}px)
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="font-song text-stone-950 text-xs">
+                    Letra ({lyricFontLabel})
+                  </span>
+                  {onChangeLyricFontSize ? (
+                    <span className="inline-flex items-center gap-1">
+                      <span
+                        className="inline-flex items-center rounded-lg border border-stone-200 bg-stone-50 overflow-hidden shadow-2xs"
+                        title="Tamaño de letra del editor (12px–36px). Doble clic en el número para volver a 17px."
+                      >
+                        <button
+                          type="button"
+                          onClick={() => applyLyricFontSize(lyricFontSize - 1)}
+                          disabled={lyricFontSize <= 12}
+                          className="px-1.5 py-0.5 text-stone-700 hover:bg-amber-100/80 hover:text-amber-950 disabled:opacity-35 transition cursor-pointer flex items-center justify-center"
+                          title="Reducir tamaño de letra (-1px)"
+                          aria-label="Reducir tamaño de letra"
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={fontSizeInput}
+                          onChange={(e) =>
+                            setFontSizeInput(e.target.value.replace(/\D/g, '').slice(0, 2))
+                          }
+                          onBlur={commitFontSizeInput}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              commitFontSizeInput();
+                              (e.currentTarget as HTMLInputElement).blur();
+                            } else if (e.key === 'ArrowUp') {
+                              e.preventDefault();
+                              applyLyricFontSize(lyricFontSize + 1);
+                            } else if (e.key === 'ArrowDown') {
+                              e.preventDefault();
+                              applyLyricFontSize(lyricFontSize - 1);
+                            } else if (e.key === 'Escape') {
+                              setFontSizeInput(String(lyricFontSize));
+                              (e.currentTarget as HTMLInputElement).blur();
+                            }
+                          }}
+                          onDoubleClick={() => applyLyricFontSize(17)}
+                          aria-label="Tamaño de letra en píxeles (12 a 36)"
+                          className="w-7 py-0.5 text-center font-mono text-[11px] font-bold text-stone-900 bg-white border-x border-stone-200 focus:outline-none focus:bg-amber-50"
+                        />
+                        <span className="px-1 text-[10px] font-mono text-stone-500 bg-white select-none">
+                          px
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => applyLyricFontSize(lyricFontSize + 1)}
+                          disabled={lyricFontSize >= 36}
+                          className="px-1.5 py-0.5 text-stone-700 hover:bg-amber-100/80 hover:text-amber-950 disabled:opacity-35 transition cursor-pointer flex items-center justify-center border-l border-stone-200"
+                          title="Aumentar tamaño de letra (+1px)"
+                          aria-label="Aumentar tamaño de letra"
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => applyLyricFontSize(17)}
+                        disabled={lyricFontSize === 17}
+                        className="p-1 rounded-lg border border-stone-200 bg-white hover:bg-stone-100 text-stone-600 disabled:opacity-35 transition cursor-pointer flex items-center justify-center"
+                        title="Restablecer tamaño de letra por defecto (17px)"
+                        aria-label="Restablecer tamaño de letra a 17px"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ) : (
+                    <span className="font-mono text-[11px] text-stone-600">
+                      • {lyricFontSize}px
+                    </span>
+                  )}
                 </span>
               </div>
 

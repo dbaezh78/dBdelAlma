@@ -87,7 +87,7 @@ export type LyricFontId =
 export interface UserPreferences {
   theme: AppThemeId;
   lyricFont: LyricFontId;
-  lyricFontSize: number; // 12..32 px (solo aplica a la letra cantada)
+  lyricFontSize: number; // 12..36 px (solo aplica a la letra cantada)
 }
 
 export interface SongIdeaItem {

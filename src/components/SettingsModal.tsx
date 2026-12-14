@@ -43,7 +43,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const setLyricFontSize = (size: number) => {
-    const clamped = Math.max(12, Math.min(32, Math.round(size)));
+    const clamped = Math.max(12, Math.min(36, Math.round(size)));
     onChangePreferences({ ...preferences, lyricFontSize: clamped });
   };
 
@@ -223,7 +223,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <input
                 type="range"
                 min={12}
-                max={32}
+                max={36}
                 step={1}
                 value={preferences.lyricFontSize}
                 onChange={(e) => setLyricFontSize(Number(e.target.value))}
@@ -234,7 +234,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button
                 type="button"
                 onClick={() => setLyricFontSize(preferences.lyricFontSize + 1)}
-                disabled={preferences.lyricFontSize >= 32}
+                disabled={preferences.lyricFontSize >= 36}
                 className="p-2 rounded-xl border border-stone-200 bg-stone-50 hover:bg-stone-100 disabled:opacity-40 text-stone-700 cursor-pointer"
                 aria-label="Aumentar tamaño de la letra"
               >
@@ -245,7 +245,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="flex items-center justify-between text-[10.5px] text-stone-400 font-mono px-1">
               <span>12px (Compacto)</span>
               <span>17px (Original)</span>
-              <span>32px (Grande)</span>
+              <span>36px (Grande)</span>
             </div>
 
             {/* Vista previa en vivo: [corchetes] fijos vs versos escalando */}
