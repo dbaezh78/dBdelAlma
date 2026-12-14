@@ -312,6 +312,8 @@
     btnSaveAsNewProject: document.getElementById('btnSaveAsNewProject'),
     btnOpenProjects: document.getElementById('btnOpenProjects'),
     projectsCountBadge: document.getElementById('projectsCountBadge'),
+    btnOpenSongList: document.getElementById('btnOpenSongList'),
+    songListPendingBadge: document.getElementById('songListPendingBadge'),
     btnExportProject: document.getElementById('btnExportProject'),
     importProjectInput: document.getElementById('importProjectInput'),
     projectsModal: document.getElementById('projectsModal'),
@@ -319,6 +321,27 @@
     projectsSearchInput: document.getElementById('projectsSearchInput'),
     projectsCategoryTabs: document.getElementById('projectsCategoryTabs'),
     projectsList: document.getElementById('projectsList'),
+
+    songListModal: document.getElementById('songListModal'),
+    songListModalSub: document.getElementById('songListModalSub'),
+    btnCloseSongListModal: document.getElementById('btnCloseSongListModal'),
+    importSongListTxtInput: document.getElementById('importSongListTxtInput'),
+    btnTogglePasteSongs: document.getElementById('btnTogglePasteSongs'),
+    btnExportSongListTxt: document.getElementById('btnExportSongListTxt'),
+    songListPastePanel: document.getElementById('songListPastePanel'),
+    songListPasteTextarea: document.getElementById('songListPasteTextarea'),
+    btnConfirmPasteSongs: document.getElementById('btnConfirmPasteSongs'),
+    btnCancelPasteSongs: document.getElementById('btnCancelPasteSongs'),
+    songListAddForm: document.getElementById('songListAddForm'),
+    newSongTitleInput: document.getElementById('newSongTitleInput'),
+    newSongNoteInput: document.getElementById('newSongNoteInput'),
+    songListSearchInput: document.getElementById('songListSearchInput'),
+    songListFilterTabs: document.getElementById('songListFilterTabs'),
+    songFilterCountAll: document.getElementById('songFilterCountAll'),
+    songFilterCountPending: document.getElementById('songFilterCountPending'),
+    songFilterCountDone: document.getElementById('songFilterCountDone'),
+    songListFeedback: document.getElementById('songListFeedback'),
+    songListContainer: document.getElementById('songListContainer'),
 
     btnFormat16x9: document.getElementById('btnFormat16x9'),
     btnFormat9x16: document.getElementById('btnFormat9x16'),
@@ -507,6 +530,12 @@
   let activeProjectsCategoryKey = '__all__';
   let cachedCloudProjectsLive = [];
   let unsubscribeCloudProjects = null;
+
+  let songListItems = [];
+  let activeSongListFilter = 'all'; // 'all' | 'pending' | 'done'
+  let editingSongItemId = null;
+  let unsubscribeCloudSongList = null;
+  let songListFeedbackTimer = null;
 
   // =========================================================================
   // UTILIDADES
@@ -3145,6 +3174,12 @@
         : 'Guardados localmente en este navegador (inicia sesión con ☁️ Google arriba para sincronizarlos en la nube)';
     }
 
+    if (els.songListModalSub) {
+      els.songListModalSub.textContent = user
+        ? `Repertorio sincronizado en Firebase (${user.email}) + caché local sin conexión`
+        : 'Repertorio guardado localmente en este navegador (inicia sesión con ☁️ Google para sincronizar en la nube)';
+    }
+
     if (unauthorized) {
       showAlert(
         `La cuenta "${unauthorized}" no está autorizada para la nube de dB del Alma. Usa una cuenta familiar autorizada.`,
@@ -3156,6 +3191,10 @@
     if (unsubscribeCloudProjects) {
       unsubscribeCloudProjects();
       unsubscribeCloudProjects = null;
+    }
+    if (unsubscribeCloudSongList) {
+      unsubscribeCloudSongList();
+      unsubscribeCloudSongList = null;
     }
 
     if (user && window.DBVideoCloud && typeof window.DBVideoCloud.subscribeToProjects === 'function') {
@@ -3175,6 +3214,31 @@
           refreshProjectsCount();
         }
       );
+
+      if (typeof window.DBVideoCloud.subscribeToSongList === 'function') {
+        unsubscribeCloudSongList = window.DBVideoCloud.subscribeToSongList(
+          async (cloudSongRows) => {
+            if (cloudSongRows === null) {
+              // Primer uso en la nube: si hay canciones locales previas, subirlas automáticamente
+              if (songListItems.length > 0) {
+                window.DBVideoCloud.saveSongList(songListItems).catch((syncErr) => {
+                  console.warn('No se pudo subir la lista local inicial a Firebase:', syncErr);
+                });
+              }
+              return;
+            }
+            songListItems = cloudSongRows;
+            await window.DBVideoProjects.saveSongListCache(songListItems).catch(() => {});
+            updateSongListPendingBadge();
+            if (els.songListModal && !els.songListModal.classList.contains('hidden')) {
+              renderSongListModal();
+            }
+          },
+          (err) => {
+            console.warn('Error en suscripción de Lista de Canciones en Firestore:', err);
+          }
+        );
+      }
     } else {
       cachedCloudProjectsLive = [];
       refreshProjectsCount();
@@ -4527,6 +4591,467 @@
     }
   }
 
+  // =========================================================================
+  // LISTADO DE CANCIONES (REPERTORIO / IMPORTAR .TXT / FIREBASE + INDEXEDDB)
+  // =========================================================================
+  function normalizeSongTitleKey(title) {
+    return (title || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function showSongListFeedback(message, type = 'info') {
+    if (!els.songListFeedback) return;
+    if (songListFeedbackTimer) {
+      clearTimeout(songListFeedbackTimer);
+      songListFeedbackTimer = null;
+    }
+    if (!message) {
+      els.songListFeedback.textContent = '';
+      els.songListFeedback.className = 'songlist-feedback hidden';
+      return;
+    }
+    els.songListFeedback.textContent = message;
+    els.songListFeedback.className = `songlist-feedback ${type}`;
+    songListFeedbackTimer = setTimeout(() => {
+      if (els.songListFeedback) {
+        els.songListFeedback.classList.add('hidden');
+      }
+    }, 7000);
+  }
+
+  function updateSongListPendingBadge() {
+    if (!els.songListPendingBadge) return;
+    const pendingCount = songListItems.filter((item) => !item.done).length;
+    els.songListPendingBadge.textContent = String(pendingCount);
+  }
+
+  function parseSongListText(rawText) {
+    if (!rawText || typeof rawText !== 'string') return [];
+    const cleanedText = rawText.replace(/^\uFEFF/, '');
+    const lines = cleanedText.split(/\r?\n/);
+    const parsed = [];
+
+    for (let i = 0; i < lines.length; i += 1) {
+      let line = lines[i].trim();
+      if (!line) continue;
+
+      // Ignorar líneas decorativas, divisores o encabezados Markdown
+      if (/^[-=*_~•·─═—–#+|/\\]{2,}$/.test(line)) continue;
+      if (/^#{1,6}\s+/.test(line)) continue;
+      if (/^(?:={2,}|-{3,}|\*{2,}).*(?:={2,}|-{3,}|\*{2,})$/.test(line)) continue;
+
+      // Limpiar numeraciones iniciales (1. , 01 - , 01) ) y viñetas (- , * , • , [ ] )
+      for (let pass = 0; pass < 2; pass += 1) {
+        line = line
+          .replace(/^\s*(?:\d{1,4}\s*[.):\-–—]\s*|\[\s*[xX✓✔ ]?\s*\]\s*|[-*•·►▸▪◦]+\s+)/, '')
+          .trim();
+      }
+      if (!line) continue;
+
+      let title = line;
+      let note = '';
+      const pipeIdx = line.indexOf('|');
+      if (pipeIdx !== -1) {
+        title = line.slice(0, pipeIdx).trim();
+        note = line.slice(pipeIdx + 1).trim();
+      }
+
+      title = title.replace(/\s+/g, ' ').slice(0, 160).trim();
+      note = note.replace(/\s+/g, ' ').slice(0, 300).trim();
+      if (!title) continue;
+
+      parsed.push({ title, note });
+    }
+
+    return parsed;
+  }
+
+  async function persistSongList(nextItems) {
+    songListItems = Array.isArray(nextItems) ? nextItems : [];
+    updateSongListPendingBadge();
+    if (els.songListModal && !els.songListModal.classList.contains('hidden')) {
+      renderSongListModal();
+    }
+
+    await window.DBVideoProjects.saveSongListCache(songListItems).catch((err) => {
+      console.warn('No se pudo guardar la lista de canciones en caché local:', err);
+    });
+
+    if (
+      state.cloudUser &&
+      window.DBVideoCloud &&
+      typeof window.DBVideoCloud.saveSongList === 'function'
+    ) {
+      try {
+        await window.DBVideoCloud.saveSongList(songListItems);
+      } catch (cloudErr) {
+        console.warn('No se pudo sincronizar la lista de canciones en Firebase:', cloudErr);
+        const msg = cloudErr instanceof Error ? cloudErr.message : String(cloudErr);
+        if (msg.toLowerCase().includes('permission')) {
+          showSongListFeedback(
+            'Guardado localmente. Firebase rechazó la sincronización: recuerda publicar las nuevas reglas de firestore.rules en db-mcloud.',
+            'error'
+          );
+        }
+      }
+    }
+  }
+
+  async function initSongListFromLocalCache() {
+    try {
+      const cached = await window.DBVideoProjects.loadSongListCache();
+      if (Array.isArray(cached) && cached.length > 0 && songListItems.length === 0) {
+        songListItems = cached;
+      }
+    } catch {
+      // Continuar con lista vacía
+    }
+    updateSongListPendingBadge();
+  }
+
+  async function importSongsFromRawText(rawText) {
+    const entries = parseSongListText(rawText);
+    if (entries.length === 0) {
+      showSongListFeedback('No se encontraron títulos válidos para importar.', 'error');
+      return { added: 0, skipped: 0 };
+    }
+
+    const existingKeys = new Set(songListItems.map((it) => normalizeSongTitleKey(it.title)));
+    const now = Date.now();
+    const toAdd = [];
+    let skipped = 0;
+
+    entries.forEach((entry, idx) => {
+      const key = normalizeSongTitleKey(entry.title);
+      if (!key) return;
+      if (existingKeys.has(key)) {
+        skipped += 1;
+        return;
+      }
+      existingKeys.add(key);
+      toAdd.push({
+        id: `song_${now}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        title: entry.title,
+        note: entry.note || '',
+        done: false,
+        createdAt: now + idx,
+        updatedAt: now + idx,
+      });
+    });
+
+    if (toAdd.length > 0) {
+      await persistSongList([...toAdd, ...songListItems]);
+    }
+
+    const addedWord = toAdd.length === 1 ? 'canción nueva' : 'canciones nuevas';
+    const dupeWord = skipped === 1 ? 'duplicada omitida' : 'duplicadas omitidas';
+    showSongListFeedback(
+      `Se importaron ${toAdd.length} ${addedWord} (${skipped} ${dupeWord}).`,
+      toAdd.length > 0 ? 'success' : 'info'
+    );
+    return { added: toAdd.length, skipped };
+  }
+
+  function applySongToCurrentProject(item) {
+    if (!item || !item.title) return;
+    state.songTitle = item.title;
+    if (els.songTitleInput) {
+      els.songTitleInput.value = item.title;
+    }
+    state.attrTitleCustom = false;
+    state.attrTitle = item.title;
+    syncAttributesInputsFromState();
+    if (els.outputFilenameLabel) {
+      els.outputFilenameLabel.textContent = sanitizeFilename(state.songTitle, state.format);
+    }
+    if (els.songListModal) {
+      els.songListModal.classList.add('hidden');
+    }
+    showAlert(
+      `🎵 Título "${item.title}" cargado en el editor y en los atributos del MP4.`,
+      'success'
+    );
+  }
+
+  function exportSongListToTxt() {
+    if (songListItems.length === 0) {
+      showSongListFeedback('Tu lista de canciones está vacía; no hay nada para exportar.', 'info');
+      return;
+    }
+    const lines = songListItems.map((item) =>
+      item.note ? `${item.title} | ${item.note}` : item.title
+    );
+    const content = lines.join('\r\n');
+    const txtBlob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    triggerBlobDownload(txtBlob, 'lista_de_canciones_dBdelAlma.txt');
+    showSongListFeedback(
+      `Se exportaron ${songListItems.length} canciones a "lista_de_canciones_dBdelAlma.txt".`,
+      'success'
+    );
+  }
+
+  function renderSongListModal() {
+    if (!els.songListContainer) return;
+
+    const totalCount = songListItems.length;
+    const doneCount = songListItems.filter((it) => it.done).length;
+    const pendingCount = totalCount - doneCount;
+
+    if (els.songFilterCountAll) els.songFilterCountAll.textContent = String(totalCount);
+    if (els.songFilterCountPending) els.songFilterCountPending.textContent = String(pendingCount);
+    if (els.songFilterCountDone) els.songFilterCountDone.textContent = String(doneCount);
+
+    if (els.songListFilterTabs) {
+      els.songListFilterTabs.querySelectorAll('[data-song-filter]').forEach((btn) => {
+        const isActive = btn.dataset.songFilter === activeSongListFilter;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+      });
+    }
+
+    const rawQuery = (els.songListSearchInput ? els.songListSearchInput.value : '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim();
+
+    if (totalCount === 0) {
+      els.songListContainer.innerHTML =
+        '<div class="projects-empty">Tu listado de canciones está vacío. Agrega una canción arriba o importa tu archivo <strong>.TXT</strong>.</div>';
+      return;
+    }
+
+    const filtered = songListItems
+      .filter((item) => {
+        if (activeSongListFilter === 'pending' && item.done) return false;
+        if (activeSongListFilter === 'done' && !item.done) return false;
+        if (!rawQuery) return true;
+        const hay = `${item.title || ''} ${item.note || ''}`
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '');
+        return hay.includes(rawQuery);
+      })
+      .sort((a, b) => {
+        if (activeSongListFilter === 'all' && Boolean(a.done) !== Boolean(b.done)) {
+          return a.done ? 1 : -1;
+        }
+        return (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
+      });
+
+    els.songListContainer.innerHTML = '';
+    if (filtered.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'projects-empty';
+      empty.textContent = rawQuery
+        ? `No se encontraron canciones que coincidan con "${els.songListSearchInput.value}".`
+        : activeSongListFilter === 'pending'
+          ? '¡Excelente! No tienes canciones pendientes en tu lista.'
+          : 'Aún no has marcado ninguna canción como hecha o publicada.';
+      els.songListContainer.appendChild(empty);
+      return;
+    }
+
+    filtered.forEach((item) => {
+      const row = document.createElement('div');
+      row.className = `songlist-row${item.done ? ' is-done' : ''}`;
+
+      const check = document.createElement('input');
+      check.type = 'checkbox';
+      check.className = 'songlist-check';
+      check.checked = Boolean(item.done);
+      check.title = item.done ? 'Marcar como pendiente' : 'Marcar como hecha / publicada';
+      check.addEventListener('change', async () => {
+        const next = songListItems.map((s) =>
+          s.id === item.id ? { ...s, done: check.checked, updatedAt: Date.now() } : s
+        );
+        await persistSongList(next);
+      });
+      row.appendChild(check);
+
+      if (editingSongItemId === item.id) {
+        const editWrap = document.createElement('div');
+        editWrap.className = 'songlist-edit-fields';
+
+        const titleInput = document.createElement('input');
+        titleInput.type = 'text';
+        titleInput.value = item.title;
+        titleInput.maxLength = 160;
+        titleInput.placeholder = 'Título de la canción...';
+
+        const noteInput = document.createElement('input');
+        noteInput.type = 'text';
+        noteInput.value = item.note || '';
+        noteInput.maxLength = 300;
+        noteInput.placeholder = 'Género o nota opcional...';
+
+        const commitEdit = async () => {
+          const nextTitle = titleInput.value.replace(/\s+/g, ' ').trim();
+          const nextNote = noteInput.value.replace(/\s+/g, ' ').trim();
+          if (!nextTitle) {
+            showSongListFeedback('El título de la canción no puede quedar vacío.', 'error');
+            titleInput.focus();
+            return;
+          }
+          const nextKey = normalizeSongTitleKey(nextTitle);
+          const duplicate = songListItems.some(
+            (s) => s.id !== item.id && normalizeSongTitleKey(s.title) === nextKey
+          );
+          if (duplicate) {
+            showSongListFeedback(`Ya existe otra canción llamada "${nextTitle}".`, 'error');
+            return;
+          }
+          editingSongItemId = null;
+          const next = songListItems.map((s) =>
+            s.id === item.id
+              ? { ...s, title: nextTitle, note: nextNote, updatedAt: Date.now() }
+              : s
+          );
+          await persistSongList(next);
+        };
+
+        const cancelEdit = () => {
+          editingSongItemId = null;
+          renderSongListModal();
+        };
+
+        [titleInput, noteInput].forEach((inp) => {
+          inp.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              commitEdit();
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              cancelEdit();
+            }
+          });
+        });
+
+        editWrap.appendChild(titleInput);
+        editWrap.appendChild(noteInput);
+        row.appendChild(editWrap);
+
+        const editActions = document.createElement('div');
+        editActions.className = 'songlist-row-actions';
+
+        const saveBtn = document.createElement('button');
+        saveBtn.type = 'button';
+        saveBtn.className = 'btn-save-song-inline';
+        saveBtn.textContent = 'Guardar';
+        saveBtn.addEventListener('click', commitEdit);
+
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.className = 'btn-cancel-song-inline';
+        cancelBtn.textContent = 'Cancelar';
+        cancelBtn.addEventListener('click', cancelEdit);
+
+        editActions.appendChild(saveBtn);
+        editActions.appendChild(cancelBtn);
+        row.appendChild(editActions);
+
+        setTimeout(() => titleInput.focus(), 0);
+      } else {
+        const mainInfo = document.createElement('div');
+        mainInfo.className = 'songlist-main';
+        mainInfo.title = 'Haz clic para editar título o nota';
+        mainInfo.addEventListener('click', () => {
+          editingSongItemId = item.id;
+          renderSongListModal();
+        });
+
+        const titleEl = document.createElement('div');
+        titleEl.className = 'songlist-title';
+        titleEl.textContent = item.title;
+        mainInfo.appendChild(titleEl);
+
+        if (item.note) {
+          const noteEl = document.createElement('div');
+          noteEl.className = 'songlist-note';
+          noteEl.textContent = item.note;
+          mainInfo.appendChild(noteEl);
+        }
+        row.appendChild(mainInfo);
+
+        const actions = document.createElement('div');
+        actions.className = 'songlist-row-actions';
+
+        const useBtn = document.createElement('button');
+        useBtn.type = 'button';
+        useBtn.className = 'btn-use-song';
+        useBtn.textContent = 'Usar en proyecto';
+        useBtn.title = 'Usar este título en el editor actual y en los atributos del MP4';
+        useBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          applySongToCurrentProject(item);
+        });
+        actions.appendChild(useBtn);
+
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'btn-edit-song-icon';
+        editBtn.textContent = '✏️';
+        editBtn.title = 'Editar título o nota';
+        editBtn.setAttribute('aria-label', `Editar ${item.title}`);
+        editBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          editingSongItemId = item.id;
+          renderSongListModal();
+        });
+        actions.appendChild(editBtn);
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn-del-proj-icon';
+        delBtn.textContent = '🗑️';
+        delBtn.title = 'Eliminar canción de la lista';
+        delBtn.setAttribute('aria-label', `Eliminar ${item.title}`);
+        delBtn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          const next = songListItems.filter((s) => s.id !== item.id);
+          await persistSongList(next);
+        });
+        actions.appendChild(delBtn);
+
+        row.appendChild(actions);
+      }
+
+      els.songListContainer.appendChild(row);
+    });
+  }
+
+  async function openSongListModal() {
+    if (!els.songListModal) return;
+    editingSongItemId = null;
+    showSongListFeedback('', 'info');
+    els.songListModal.classList.remove('hidden');
+
+    if (songListItems.length === 0) {
+      await initSongListFromLocalCache();
+    }
+    if (
+      state.cloudUser &&
+      window.DBVideoCloud &&
+      typeof window.DBVideoCloud.loadSongList === 'function'
+    ) {
+      try {
+        const cloudItems = await window.DBVideoCloud.loadSongList();
+        if (Array.isArray(cloudItems)) {
+          songListItems = cloudItems;
+          await window.DBVideoProjects.saveSongListCache(songListItems).catch(() => {});
+          updateSongListPendingBadge();
+        }
+      } catch (err) {
+        console.warn('Error cargando Lista de Canciones desde Firebase:', err);
+      }
+    }
+    renderSongListModal();
+  }
+
   async function handleExportProjectJson() {
     try {
       const cleanName = (state.songTitle || '').trim() || 'Proyecto dB del Alma';
@@ -5307,6 +5832,113 @@
     if (els.projectsSearchInput) {
       els.projectsSearchInput.addEventListener('input', renderProjectsModalList);
     }
+
+    // Listado de Canciones (Repertorio / Importar .TXT)
+    if (els.btnOpenSongList) {
+      els.btnOpenSongList.addEventListener('click', openSongListModal);
+    }
+    if (els.btnCloseSongListModal) {
+      els.btnCloseSongListModal.addEventListener('click', () => {
+        els.songListModal.classList.add('hidden');
+      });
+    }
+    if (els.songListModal) {
+      els.songListModal.addEventListener('click', (e) => {
+        if (e.target === els.songListModal) {
+          els.songListModal.classList.add('hidden');
+        }
+      });
+    }
+    if (els.importSongListTxtInput) {
+      els.importSongListTxtInput.addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        try {
+          const text = await file.text();
+          await importSongsFromRawText(text);
+        } catch (err) {
+          showSongListFeedback(
+            `No se pudo leer el archivo .txt: ${err instanceof Error ? err.message : String(err)}`,
+            'error'
+          );
+        } finally {
+          els.importSongListTxtInput.value = '';
+        }
+      });
+    }
+    if (els.btnTogglePasteSongs && els.songListPastePanel) {
+      els.btnTogglePasteSongs.addEventListener('click', () => {
+        els.songListPastePanel.classList.toggle('hidden');
+        if (!els.songListPastePanel.classList.contains('hidden') && els.songListPasteTextarea) {
+          els.songListPasteTextarea.focus();
+        }
+      });
+    }
+    if (els.btnCancelPasteSongs && els.songListPastePanel) {
+      els.btnCancelPasteSongs.addEventListener('click', () => {
+        els.songListPastePanel.classList.add('hidden');
+        if (els.songListPasteTextarea) els.songListPasteTextarea.value = '';
+      });
+    }
+    if (els.btnConfirmPasteSongs && els.songListPasteTextarea) {
+      els.btnConfirmPasteSongs.addEventListener('click', async () => {
+        const raw = els.songListPasteTextarea.value || '';
+        const res = await importSongsFromRawText(raw);
+        if (res.added > 0 || res.skipped > 0) {
+          els.songListPasteTextarea.value = '';
+          if (els.songListPastePanel) els.songListPastePanel.classList.add('hidden');
+        }
+      });
+    }
+    if (els.btnExportSongListTxt) {
+      els.btnExportSongListTxt.addEventListener('click', exportSongListToTxt);
+    }
+    if (els.songListAddForm) {
+      els.songListAddForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const title = (els.newSongTitleInput ? els.newSongTitleInput.value : '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        const note = (els.newSongNoteInput ? els.newSongNoteInput.value : '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (!title) {
+          showSongListFeedback('Escribe el título de la canción para agregarla.', 'error');
+          if (els.newSongTitleInput) els.newSongTitleInput.focus();
+          return;
+        }
+        const key = normalizeSongTitleKey(title);
+        if (songListItems.some((s) => normalizeSongTitleKey(s.title) === key)) {
+          showSongListFeedback(`"${title}" ya está en tu listado de canciones.`, 'info');
+          return;
+        }
+        const now = Date.now();
+        const nextItem = {
+          id: `song_${now}_${Math.random().toString(36).slice(2, 6)}`,
+          title: title.slice(0, 160),
+          note: note.slice(0, 300),
+          done: false,
+          createdAt: now,
+          updatedAt: now,
+        };
+        if (els.newSongTitleInput) els.newSongTitleInput.value = '';
+        if (els.newSongNoteInput) els.newSongNoteInput.value = '';
+        await persistSongList([nextItem, ...songListItems]);
+        showSongListFeedback(`Canción "${nextItem.title}" agregada a tu listado.`, 'success');
+      });
+    }
+    if (els.songListSearchInput) {
+      els.songListSearchInput.addEventListener('input', renderSongListModal);
+    }
+    if (els.songListFilterTabs) {
+      els.songListFilterTabs.querySelectorAll('[data-song-filter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activeSongListFilter = btn.dataset.songFilter || 'all';
+          renderSongListModal();
+        });
+      });
+    }
+
     els.btnExportProject.addEventListener('click', handleExportProjectJson);
     els.importProjectInput.addEventListener('change', (e) => {
       const file = e.target.files && e.target.files[0];
@@ -6545,5 +7177,6 @@
   syncCtaSubControls();
   initCloudIntegration();
   refreshProjectsCount();
+  initSongListFromLocalCache();
   startRenderLoop();
 })();

@@ -6,11 +6,12 @@ rules_version = '2';
 //
 // All primary app data is strictly namespaced under /dBdelAlma/workspace,
 // and the isolated Video Generator module (`modulo/`) stores per-user
-// project documents in /video_projects/{projectId} along with chunked
-// Base64 media files in /video_projects/{projectId}/media_chunks/{chunkId}
-// (enabling 100% Spark-plan operation without Firebase Storage). All other
-// paths in the shared `db-mcloud` Firebase project remain isolated and
-// denied by default.
+// project documents in /video_projects/{projectId}, chunked Base64 media
+// files in /video_projects/{projectId}/media_chunks/{chunkId} (enabling
+// 100% Spark-plan operation without Firebase Storage), and per-user song
+// repertoire lists ("Listado de Canciones") in
+// /users/{userId}/song_list/{listId}. All other paths in the shared
+// `db-mcloud` Firebase project remain isolated and denied by default.
 //
 // Access Control:
 //   - Whitelist-only collaborative family workspace via Google Sign-In.
@@ -29,6 +30,9 @@ rules_version = '2';
 //   - /video_projects/{projectId} and /video_projects/{projectId}/media_chunks/{chunkId}
 //     are restricted to whitelisted family members and strictly owner-scoped
 //     per authenticated `uid`.
+//   - /users/{userId}/song_list/{listId}: strictly owner-scoped per
+//     authenticated `uid` within the whitelisted family members (Video
+//     Generator "Listado de Canciones").
 //   - All other paths are strictly denied by default.
 //
 // Document: /dBdelAlma/workspace
@@ -116,6 +120,17 @@ rules_version = '2';
 //   - mimeType: string (1..120 chars) - MIME type of the reassembled media file
 //   - version: int (>= 0) - Monotonic version marker (e.g., epoch ms) for stale-chunk cleanup
 //   - data: string (1..750000 chars) - Base64-encoded chunk payload
+//   - updatedAt: timestamp (required)
+//
+// Collection: /users/{userId}/song_list/{listId}
+// Document ID: List ID (1..128 chars, e.g., `default`)
+// Strictly owner-scoped (`uid == userId`) within whitelisted family members.
+// Stores the Video Generator module's "Listado de Canciones" (songs-to-produce
+// repertoire list).
+// Fields (all required; no extraneous fields allowed):
+//   - uid: string (required, equals request.auth.uid, immutable)
+//   - items: list (required, 0..2000 items; O(1) list guard to stay far below
+//       Firestore's 1,000-expression per-request hard limit)
 //   - updatedAt: timestamp (required)
 //
 // ===============================================================
@@ -512,6 +527,22 @@ service cloud.firestore {
              data.updatedAt is timestamp;
     }
 
+    function isValidSongListDoc(data) {
+      let allowedFields = [
+        'uid',
+        'items',
+        'updatedAt'
+      ];
+      let keys = data.keys();
+      return keys.hasAll(allowedFields) &&
+             keys.hasOnly(allowedFields) &&
+             data.uid is string &&
+             data.uid == request.auth.uid &&
+             data.items is list &&
+             data.items.size() <= 2000 &&
+             data.updatedAt is timestamp;
+    }
+
     // ===============================================================
     // Default Deny — Protects all other paths/apps in `db-mcloud`
     // ===============================================================
@@ -610,6 +641,24 @@ service cloud.firestore {
         allow delete: if isAllowedFamilyMember() &&
                          resource.data.uid == request.auth.uid;
       }
+    }
+
+    // ===============================================================
+    // Video Generator Module — Per-User Song List (/users/{userId}/song_list/{listId})
+    // ===============================================================
+
+    match /users/{userId}/song_list/{listId} {
+      allow read: if isAllowedFamilyMember() && isOwner(userId);
+      allow create: if isAllowedFamilyMember() &&
+                       isOwner(userId) &&
+                       isValidDocId(listId) &&
+                       isValidSongListDoc(request.resource.data);
+      allow update: if isAllowedFamilyMember() &&
+                       isOwner(userId) &&
+                       isValidDocId(listId) &&
+                       isValidSongListDoc(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['uid']);
+      allow delete: if isAllowedFamilyMember() && isOwner(userId);
     }
   }
 }

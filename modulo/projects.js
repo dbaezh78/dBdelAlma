@@ -2,8 +2,10 @@
   'use strict';
 
   const DB_NAME = 'dBdelAlmaVideoStudioDB';
-  const DB_VERSION = 1;
+  const DB_VERSION = 2;
   const STORE_NAME = 'projects';
+  const SONG_LIST_STORE = 'song_list';
+  const SONG_LIST_RECORD_ID = 'default';
 
   function openDB() {
     return new Promise((resolve, reject) => {
@@ -17,6 +19,9 @@
         if (!db.objectStoreNames.contains(STORE_NAME)) {
           const store = db.createObjectStore(STORE_NAME, { keyPath: 'id' });
           store.createIndex('updatedAt', 'updatedAt', { unique: false });
+        }
+        if (!db.objectStoreNames.contains(SONG_LIST_STORE)) {
+          db.createObjectStore(SONG_LIST_STORE, { keyPath: 'id' });
         }
       };
       req.onsuccess = () => resolve(req.result);
@@ -114,11 +119,67 @@
     return new Blob([decodeURIComponent(payload)], { type: mimeType });
   }
 
+  async function saveSongListCache(items) {
+    const cleanItems = Array.isArray(items) ? items : [];
+    const payload = { id: SONG_LIST_RECORD_ID, items: cleanItems, updatedAt: Date.now() };
+    try {
+      localStorage.setItem('dbdelalma_video_song_list_v1', JSON.stringify(payload));
+    } catch {
+      // Ignorar cuota de localStorage
+    }
+    try {
+      const db = await openDB();
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction(SONG_LIST_STORE, 'readwrite');
+        const store = tx.objectStore(SONG_LIST_STORE);
+        const req = store.put(payload);
+        req.onsuccess = () => resolve(cleanItems);
+        req.onerror = () => reject(req.error || new Error('Error guardando lista de canciones.'));
+        tx.oncomplete = () => db.close();
+      });
+    } catch {
+      return cleanItems;
+    }
+  }
+
+  async function loadSongListCache() {
+    try {
+      const db = await openDB();
+      const fromIdb = await new Promise((resolve, reject) => {
+        const tx = db.transaction(SONG_LIST_STORE, 'readonly');
+        const store = tx.objectStore(SONG_LIST_STORE);
+        const req = store.get(SONG_LIST_RECORD_ID);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error || new Error('Error leyendo lista de canciones.'));
+        tx.oncomplete = () => db.close();
+      });
+      if (fromIdb && Array.isArray(fromIdb.items)) {
+        return fromIdb.items;
+      }
+    } catch {
+      // Fallback a localStorage
+    }
+    try {
+      const raw = localStorage.getItem('dbdelalma_video_song_list_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.items)) {
+          return parsed.items;
+        }
+      }
+    } catch {
+      // Ignorar JSON inválido
+    }
+    return [];
+  }
+
   global.DBVideoProjects = {
     saveProject,
     listProjects,
     getProject,
     deleteProject,
+    saveSongListCache,
+    loadSongListCache,
     blobToDataUrl,
     dataUrlToBlob,
   };

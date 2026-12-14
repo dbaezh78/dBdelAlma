@@ -54,6 +54,11 @@
           <span>Mis Proyectos</span>
           <span id="projectsCountBadge" class="count-pill">0</span>
         </button>
+        <button type="button" id="btnOpenSongList" class="proj-btn" title="Abrir tu repertorio de canciones por producir (importar .TXT y usar en proyectos)">
+          <span>🎵</span>
+          <span>Lista de Canciones</span>
+          <span id="songListPendingBadge" class="count-pill">0</span>
+        </button>
         <button type="button" id="btnExportProject" class="proj-btn" title="Descargar respaldo completo del proyecto en un archivo .json">
           <span>⬇</span>
           <span class="hide-md">Exportar (.json)</span>
@@ -1160,6 +1165,106 @@
           ></div>
         </div>
         <div id="projectsList" class="projects-sections"></div>
+      </div>
+    </div>
+
+    <!-- MODAL: LISTADO DE CANCIONES (Repertorio / Ideas por producir) -->
+    <div id="songListModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="songListModalTitle">
+      <div class="modal-card songlist-modal-card">
+        <div class="modal-header">
+          <div>
+            <h2 id="songListModalTitle">🎵 Listado de Canciones</h2>
+            <p id="songListModalSub" class="modal-sub">Repertorio e ideas por producir • Sincronizado en Firebase + caché local</p>
+          </div>
+          <button type="button" id="btnCloseSongListModal" class="modal-close" aria-label="Cerrar">✕</button>
+        </div>
+
+        <div class="songlist-toolbar">
+          <div class="songlist-io-actions">
+            <label class="proj-btn accent file-label" title="Importar lista de canciones desde un archivo de texto (.txt en UTF-8)">
+              <input type="file" id="importSongListTxtInput" accept=".txt,text/plain" />
+              <span>📄</span>
+              <span>Importar desde .TXT</span>
+            </label>
+            <button type="button" id="btnTogglePasteSongs" class="proj-btn" title="Pegar varias líneas de canciones manualmente">
+              <span>📋</span>
+              <span>Pegar líneas</span>
+            </button>
+            <button type="button" id="btnExportSongListTxt" class="proj-btn" title="Descargar el listado actual en texto plano (.txt)">
+              <span>⬇</span>
+              <span>Exportar .TXT</span>
+            </button>
+          </div>
+
+          <!-- Panel desplegable para pegar varias líneas manualmente -->
+          <div id="songListPastePanel" class="songlist-paste-panel hidden">
+            <label for="songListPasteTextarea" class="songlist-paste-label">
+              Pega una canción por línea (opcional: <code>Título | Género o Nota</code>):
+            </label>
+            <textarea
+              id="songListPasteTextarea"
+              rows="4"
+              placeholder="1. Celos Ocultos | Bachata romántica en la playa&#10;2. Proverbios | Bolero acústico&#10;3. Aunque sea tarde"
+            ></textarea>
+            <div class="songlist-paste-actions">
+              <button type="button" id="btnConfirmPasteSongs" class="proj-btn accent">
+                <span>➕</span>
+                <span>Importar líneas pegadas</span>
+              </button>
+              <button type="button" id="btnCancelPasteSongs" class="proj-btn">
+                Cancelar
+              </button>
+            </div>
+          </div>
+
+          <!-- Formulario rápido para agregar 1 canción individual -->
+          <form id="songListAddForm" class="songlist-add-form">
+            <input
+              type="text"
+              id="newSongTitleInput"
+              placeholder="Nueva canción (ej. Celos Ocultos)..."
+              maxlength="160"
+              autocomplete="off"
+            />
+            <input
+              type="text"
+              id="newSongNoteInput"
+              placeholder="Género o nota opcional (ej. Bachata romántica)..."
+              maxlength="300"
+              autocomplete="off"
+            />
+            <button type="submit" id="btnAddSongItem" class="proj-btn accent">
+              <span>+ Agregar</span>
+            </button>
+          </form>
+
+          <!-- Buscador + Filtros de estado -->
+          <div class="songlist-filter-bar">
+            <input
+              type="text"
+              id="songListSearchInput"
+              placeholder="🔍 Buscar canción por título o nota..."
+            />
+            <div id="songListFilterTabs" class="projects-category-tabs" role="tablist" aria-label="Filtrar canciones por estado">
+              <button type="button" class="projects-cat-pill active" data-song-filter="all" role="tab" aria-selected="true">
+                <span>Todas</span>
+                <span id="songFilterCountAll" class="projects-cat-count">0</span>
+              </button>
+              <button type="button" class="projects-cat-pill" data-song-filter="pending" role="tab" aria-selected="false">
+                <span>Pendientes</span>
+                <span id="songFilterCountPending" class="projects-cat-count">0</span>
+              </button>
+              <button type="button" class="projects-cat-pill" data-song-filter="done" role="tab" aria-selected="false">
+                <span>Hechas / Publicadas</span>
+                <span id="songFilterCountDone" class="projects-cat-count">0</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="songListFeedback" class="songlist-feedback hidden" role="status"></div>
+        </div>
+
+        <div id="songListContainer" class="songlist-items"></div>
       </div>
     </div>
 

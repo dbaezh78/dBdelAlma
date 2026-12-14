@@ -10,6 +10,7 @@ import {
   getFirestore,
   collection,
   doc,
+  getDoc,
   getDocs,
   onSnapshot,
   setDoc,
@@ -27,6 +28,8 @@ import {
 
 const COLLECTION_NAME = 'video_projects';
 const CHUNKS_SUBCOLLECTION = 'media_chunks';
+const SONG_LIST_DOC_ID = 'default';
+const MAX_SONG_LIST_ITEMS = 2000;
 // 450 KB binarios ≈ 600 KB en Base64 (muy por debajo del límite de 1 MiB por documento en Firestore)
 const RAW_CHUNK_BYTES = 450 * 1024;
 const MAX_CHUNKS_PER_FILE = 200; // Hasta ~90 MB por archivo multimedia
@@ -780,6 +783,70 @@ async function downloadMediaAsBlob(url) {
   return null;
 }
 
+function sanitizeSongListItems(items) {
+  if (!Array.isArray(items)) return [];
+  const out = [];
+  for (let i = 0; i < items.length && out.length < MAX_SONG_LIST_ITEMS; i += 1) {
+    const raw = items[i];
+    if (!raw || typeof raw !== 'object') continue;
+    const title = cleanStr(raw.title, 160).trim();
+    if (!title) continue;
+    out.push({
+      id: cleanStr(raw.id, 64) || `song_${Date.now()}_${i}`,
+      title,
+      note: cleanStr(raw.note, 300).trim(),
+      done: Boolean(raw.done),
+      createdAt: Number(raw.createdAt) || Date.now(),
+      updatedAt: Number(raw.updatedAt) || Date.now(),
+    });
+  }
+  return out;
+}
+
+function getSongListDocRef(uid) {
+  return doc(db, 'users', uid, 'song_list', SONG_LIST_DOC_ID);
+}
+
+async function loadSongList() {
+  if (!currentUser) return null;
+  const snap = await getDoc(getSongListDocRef(currentUser.uid));
+  if (!snap.exists()) return null;
+  const data = snap.data() || {};
+  return sanitizeSongListItems(data.items);
+}
+
+function subscribeToSongList(onData, onError) {
+  if (!currentUser) return () => {};
+  return onSnapshot(
+    getSongListDocRef(currentUser.uid),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      const data = snap.data() || {};
+      onData(sanitizeSongListItems(data.items));
+    },
+    (err) => {
+      if (typeof onError === 'function') onError(err);
+    }
+  );
+}
+
+async function saveSongList(items) {
+  if (!currentUser) {
+    throw new Error('Debes iniciar sesión con Google para sincronizar la lista de canciones.');
+  }
+  const uid = currentUser.uid;
+  const cleanItems = sanitizeSongListItems(items);
+  await setDoc(getSongListDocRef(uid), {
+    uid,
+    items: cleanItems,
+    updatedAt: serverTimestamp(),
+  });
+  return cleanItems;
+}
+
 window.DBVideoCloud = {
   firebaseConfig: DEFAULT_FIREBASE_CONFIG,
   app,
@@ -796,6 +863,9 @@ window.DBVideoCloud = {
   saveProject,
   deleteProject,
   downloadMediaAsBlob,
+  loadSongList,
+  subscribeToSongList,
+  saveSongList,
 };
 
 window.dispatchEvent(new CustomEvent('db-video-cloud-ready'));
