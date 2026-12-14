@@ -88,6 +88,8 @@ export interface UserPreferences {
   theme: AppThemeId;
   lyricFont: LyricFontId;
   lyricFontSize: number; // 12..36 px (solo aplica a la letra cantada)
+  /** Nombre exacto de una fuente local de PC o personalizada (ej. "Gabriola", "Calibri") */
+  customLyricFontFamily?: string;
 }
 
 export interface SongIdeaItem {

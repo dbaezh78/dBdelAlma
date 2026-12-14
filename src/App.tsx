@@ -30,7 +30,7 @@ import {
 } from './services/firestoreService';
 import {
   applyPreferencesToDocument,
-  getLyricFontMeta,
+  getActiveLyricFontDisplayName,
   loadLocalPreferences,
   saveLocalPreferences,
   saveUserPreferencesCloud,
@@ -256,9 +256,14 @@ export default function App() {
     applyPreferencesToDocument(localPrefs);
 
     const unsubPrefs = subscribeToUserPreferences(user.uid, (cloudPrefs) => {
-      setPreferences(cloudPrefs);
-      saveLocalPreferences(cloudPrefs, user.email);
-      applyPreferencesToDocument(cloudPrefs);
+      const localNow = loadLocalPreferences(user.email);
+      const mergedPrefs: UserPreferences = {
+        ...cloudPrefs,
+        customLyricFontFamily: localNow.customLyricFontFamily || '',
+      };
+      setPreferences(mergedPrefs);
+      saveLocalPreferences(mergedPrefs, user.email);
+      applyPreferencesToDocument(mergedPrefs);
     });
 
     return () => unsubPrefs();
@@ -396,9 +401,9 @@ export default function App() {
     [selectedSong, user?.email]
   );
 
-  const activeLyricFontMeta = useMemo(
-    () => getLyricFontMeta(preferences.lyricFont),
-    [preferences.lyricFont]
+  const activeLyricFontName = useMemo(
+    () => getActiveLyricFontDisplayName(preferences),
+    [preferences]
   );
 
   const handleSignIn = async () => {
@@ -928,10 +933,46 @@ export default function App() {
           songAuthorEmail={selectedSong?.createdByEmail || ''}
           onDuplicateAsMyCopy={handleDuplicateAsMyCopy}
           duplicatingCopy={duplicatingCopy}
-          lyricFontLabel={activeLyricFontMeta.label.split(' (')[0]}
+          lyricFontLabel={activeLyricFontName}
           lyricFontSize={preferences.lyricFontSize}
           onChangeLyricFontSize={(nextSize) =>
             handleChangePreferences({ ...preferences, lyricFontSize: nextSize })
+          }
+          onChangeLyricFontFamily={(fontName) => {
+            const lower = fontName.trim().toLowerCase();
+            const matchedPreset =
+              lower === 'mv boli'
+                ? 'mvboli'
+                : lower === 'inter'
+                ? 'inter'
+                : lower === 'georgia'
+                ? 'georgia'
+                : lower === 'playfair display'
+                ? 'playfair'
+                : lower === 'jetbrains mono'
+                ? 'jetbrains'
+                : lower === 'caveat'
+                ? 'caveat'
+                : null;
+            if (matchedPreset) {
+              handleChangePreferences({
+                ...preferences,
+                lyricFont: matchedPreset,
+                customLyricFontFamily: '',
+              });
+            } else {
+              handleChangePreferences({
+                ...preferences,
+                customLyricFontFamily: fontName,
+              });
+            }
+          }}
+          onResetLyricFontFamily={() =>
+            handleChangePreferences({
+              ...preferences,
+              lyricFont: 'mvboli',
+              customLyricFontFamily: '',
+            })
           }
           userEmail={user.email ?? ''}
           editorRef={editorRef}

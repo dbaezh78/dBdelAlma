@@ -16,7 +16,96 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   theme: 'light',
   lyricFont: 'mvboli',
   lyricFontSize: 17,
+  customLyricFontFamily: '',
 };
+
+/** Fuentes populares de Windows y Web precargadas por defecto en el selector rápido */
+export const BASE_EDITOR_FONTS: string[] = [
+  'MV Boli',
+  'Segoe UI',
+  'Segoe Print',
+  'Georgia',
+  'Calibri',
+  'Consolas',
+  'Arial',
+  'Verdana',
+  'Courier New',
+  'Inter',
+  'Playfair Display',
+  'JetBrains Mono',
+  'Caveat',
+];
+
+const PC_FONTS_CACHE_KEY = 'dbdelalma_pc_fonts_cache_v1';
+
+export function cleanFontFamilyName(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/["'`;{}<>\\]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 100);
+}
+
+export function buildCustomFontStack(fontName: string): string {
+  const clean = cleanFontFamilyName(fontName);
+  if (!clean) return getLyricFontMeta('mvboli').fontFamily;
+  const lower = clean.toLowerCase();
+  if (lower === 'mv boli') return getLyricFontMeta('mvboli').fontFamily;
+  if (lower === 'inter') return getLyricFontMeta('inter').fontFamily;
+  if (lower === 'georgia') return getLyricFontMeta('georgia').fontFamily;
+  if (lower === 'playfair display') return getLyricFontMeta('playfair').fontFamily;
+  if (lower === 'jetbrains mono') return getLyricFontMeta('jetbrains').fontFamily;
+  if (lower === 'caveat') return getLyricFontMeta('caveat').fontFamily;
+  return `"${clean}", cursive, sans-serif`;
+}
+
+export function loadCachedPcFonts(): string[] {
+  try {
+    const raw = window.localStorage.getItem(PC_FONTS_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of parsed) {
+      const name = cleanFontFamilyName(item);
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(name);
+    }
+    return out.sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+  } catch {
+    return [];
+  }
+}
+
+export function saveCachedPcFonts(fonts: string[]): void {
+  try {
+    const seen = new Set<string>();
+    const clean: string[] = [];
+    for (const item of fonts) {
+      const name = cleanFontFamilyName(item);
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      clean.push(name);
+    }
+    clean.sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+    window.localStorage.setItem(PC_FONTS_CACHE_KEY, JSON.stringify(clean));
+  } catch {
+    // Ignorar límite de almacenamiento
+  }
+}
+
+export function getActiveLyricFontDisplayName(prefs: UserPreferences): string {
+  const custom = cleanFontFamilyName(prefs.customLyricFontFamily);
+  if (custom) return custom;
+  return getLyricFontMeta(prefs.lyricFont).label.split(' (')[0];
+}
 
 export interface ThemeOption {
   id: AppThemeId;
@@ -141,8 +230,9 @@ export function sanitizePreferences(raw: unknown): UserPreferences {
   const lyricFontSize = Number.isFinite(rawSize)
     ? Math.max(12, Math.min(36, Math.round(rawSize)))
     : DEFAULT_PREFERENCES.lyricFontSize;
+  const customLyricFontFamily = cleanFontFamilyName(obj.customLyricFontFamily);
 
-  return { theme, lyricFont, lyricFontSize };
+  return { theme, lyricFont, lyricFontSize, customLyricFontFamily };
 }
 
 export function getLyricFontMeta(fontId: LyricFontId): LyricFontOption {
@@ -183,8 +273,10 @@ export function applyPreferencesToDocument(prefs: UserPreferences): void {
   const clean = sanitizePreferences(prefs);
   const root = document.documentElement;
   root.setAttribute('data-theme', clean.theme);
-  const fontMeta = getLyricFontMeta(clean.lyricFont);
-  root.style.setProperty('--lyric-font-family', fontMeta.fontFamily);
+  const fontFamily = clean.customLyricFontFamily
+    ? buildCustomFontStack(clean.customLyricFontFamily)
+    : getLyricFontMeta(clean.lyricFont).fontFamily;
+  root.style.setProperty('--lyric-font-family', fontFamily);
   root.style.setProperty('--lyric-font-size', `${clean.lyricFontSize}px`);
 }
 

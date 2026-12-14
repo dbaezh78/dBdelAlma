@@ -64,6 +64,7 @@ import {
   type AltContextMenuState,
   type CommentModalState,
 } from './StanzaCommentOverlay';
+import { LyricFontDropdown } from './LyricFontDropdown';
 
 interface SongEditorProps {
   draft: SongDraft;
@@ -80,6 +81,8 @@ interface SongEditorProps {
   lyricFontLabel?: string;
   lyricFontSize?: number;
   onChangeLyricFontSize?: (size: number) => void;
+  onChangeLyricFontFamily?: (fontName: string) => void;
+  onResetLyricFontFamily?: () => void;
   userEmail: string;
   editorRef: React.RefObject<ColoredLyricsEditorHandle | null>;
   allTags: SunoTag[];
@@ -146,6 +149,8 @@ export const SongEditor: React.FC<SongEditorProps> = ({
   lyricFontLabel = 'MV Boli',
   lyricFontSize = 17,
   onChangeLyricFontSize,
+  onChangeLyricFontFamily,
+  onResetLyricFontFamily,
   userEmail,
   editorRef,
   allTags,
@@ -1209,10 +1214,17 @@ export const SongEditor: React.FC<SongEditorProps> = ({
                 <span className="text-[#e06c28] italic">[Voz / Dirección]</span>
                 <span className="text-emerald-700 italic font-medium">[Instrumentos]</span>
                 <span className="text-violet-700 font-medium">[pause / beat rest]</span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="font-song text-stone-950 text-xs">
-                    Letra ({lyricFontLabel})
-                  </span>
+                <span className="inline-flex items-center gap-1.5 flex-wrap">
+                  <span className="text-stone-500 font-semibold text-[11px]">Letra:</span>
+                  {onChangeLyricFontFamily && onResetLyricFontFamily ? (
+                    <LyricFontDropdown
+                      activeFontName={lyricFontLabel}
+                      onSelectFont={onChangeLyricFontFamily}
+                      onResetDefault={onResetLyricFontFamily}
+                    />
+                  ) : (
+                    <span className="font-song text-stone-950 text-xs">{lyricFontLabel}</span>
+                  )}
                   {onChangeLyricFontSize ? (
                     <span className="inline-flex items-center gap-1">
                       <span

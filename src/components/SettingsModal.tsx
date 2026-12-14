@@ -39,7 +39,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const setLyricFont = (lyricFont: LyricFontId) => {
-    onChangePreferences({ ...preferences, lyricFont });
+    onChangePreferences({ ...preferences, lyricFont, customLyricFontFamily: '' });
   };
 
   const setLyricFontSize = (size: number) => {
