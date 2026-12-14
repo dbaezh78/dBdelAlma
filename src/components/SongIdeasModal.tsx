@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ClipboardPaste,
+  Disc3,
   Download,
   FileText,
   Pencil,
@@ -14,6 +15,9 @@ import {
 } from 'lucide-react';
 import type { SongIdeaItem } from '../types';
 import {
+  cleanAlbumName,
+  compareAlbumNames,
+  DEFAULT_ALBUM_NAME,
   formatIdeasAsTxt,
   mergeIdeasFromText,
   normalizeIdeaKey,
@@ -40,13 +44,16 @@ export const SongIdeasModal: React.FC<SongIdeasModalProps> = ({
 }) => {
   const [search, setSearch] = useState('');
   const [filterTab, setFilterTab] = useState<IdeaFilterTab>('pending');
+  const [albumFilter, setAlbumFilter] = useState<string>('__all__');
   const [showPasteBox, setShowPasteBox] = useState(false);
   const [pasteText, setPasteText] = useState('');
+  const [newAlbum, setNewAlbum] = useState('');
   const [newTitle, setNewTitle] = useState('');
-  const [newNote, setNewNote] = useState('');
+  const [newDescription, setNewDescription] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editAlbum, setEditAlbum] = useState('');
   const [editTitle, setEditTitle] = useState('');
-  const [editNote, setEditNote] = useState('');
+  const [editDescription, setEditDescription] = useState('');
   const [feedback, setFeedback] = useState<{
     text: string;
     tone: 'success' | 'info' | 'error';
@@ -75,40 +82,69 @@ export const SongIdeasModal: React.FC<SongIdeasModalProps> = ({
     return () => window.clearTimeout(t);
   }, [feedback]);
 
+  const albumOptions = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of ideas) {
+      const alb = cleanAlbumName(item.album);
+      map.set(alb, (map.get(alb) ?? 0) + 1);
+    }
+    return Array.from(map.entries())
+      .sort(([a], [b]) => compareAlbumNames(a, b))
+      .map(([name, count]) => ({ name, count }));
+  }, [ideas]);
+
+  // Si el álbum filtrado ya no existe, volver a todos los álbumes
+  useEffect(() => {
+    if (
+      albumFilter !== '__all__' &&
+      !albumOptions.some((opt) => opt.name === albumFilter)
+    ) {
+      setAlbumFilter('__all__');
+    }
+  }, [albumFilter, albumOptions]);
+
+  const albumScopedIdeas = useMemo(() => {
+    if (albumFilter === '__all__') return ideas;
+    return ideas.filter((item) => cleanAlbumName(item.album) === albumFilter);
+  }, [ideas, albumFilter]);
+
   const counts = useMemo(() => {
     let pending = 0;
     let worked = 0;
-    for (const item of ideas) {
-      if (item.worked) worked += 1;
+    for (const item of albumScopedIdeas) {
+      if (item.done) worked += 1;
       else pending += 1;
     }
-    return { all: ideas.length, pending, worked };
-  }, [ideas]);
+    return { all: albumScopedIdeas.length, pending, worked };
+  }, [albumScopedIdeas]);
 
   const filteredIdeas = useMemo(() => {
     const q = normalizeIdeaKey(search);
-    return ideas
+    return albumScopedIdeas
       .filter((item) => {
-        if (filterTab === 'pending' && item.worked) return false;
-        if (filterTab === 'worked' && !item.worked) return false;
+        if (filterTab === 'pending' && item.done) return false;
+        if (filterTab === 'worked' && !item.done) return false;
         if (!q) return true;
         return (
           normalizeIdeaKey(item.title).includes(q) ||
-          normalizeIdeaKey(item.note).includes(q)
+          normalizeIdeaKey(item.description).includes(q) ||
+          normalizeIdeaKey(item.album).includes(q)
         );
       })
       .sort((a, b) => {
-        if (filterTab === 'all' && a.worked !== b.worked) {
-          return a.worked ? 1 : -1;
+        if (filterTab === 'all' && a.done !== b.done) {
+          return a.done ? 1 : -1;
         }
-        return (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt);
+        const albCmp = compareAlbumNames(cleanAlbumName(a.album), cleanAlbumName(b.album));
+        if (albCmp !== 0) return albCmp;
+        return (a.createdAt || 0) - (b.createdAt || 0);
       });
-  }, [ideas, filterTab, search]);
+  }, [albumScopedIdeas, filterTab, search]);
 
   if (!isOpen) return null;
 
   const handleImportRawText = (rawText: string) => {
-    const { nextItems, added, skipped } = mergeIdeasFromText(ideas, rawText);
+    const { nextItems, added, skipped, albumsDetected } = mergeIdeasFromText(ideas, rawText);
     if (added === 0 && skipped === 0) {
       setFeedback({
         text: 'No se encontraron líneas con títulos válidos para importar.',
@@ -119,11 +155,16 @@ export const SongIdeasModal: React.FC<SongIdeasModalProps> = ({
     if (added > 0) {
       onChangeIdeas(nextItems);
       setFilterTab('pending');
+      setAlbumFilter('__all__');
     }
     const addedWord = added === 1 ? 'canción nueva' : 'canciones nuevas';
     const dupeWord = skipped === 1 ? 'duplicada omitida' : 'duplicadas omitidas';
+    const albumNote =
+      albumsDetected > 0
+        ? ` en ${albumsDetected} ${albumsDetected === 1 ? 'álbum' : 'álbumes'}`
+        : '';
     setFeedback({
-      text: `Se importaron ${added} ${addedWord} (${skipped} ${dupeWord}).`,
+      text: `Se importaron ${added} ${addedWord}${albumNote} (${skipped} ${dupeWord}).`,
       tone: added > 0 ? 'success' : 'info',
     });
     return true;
@@ -155,7 +196,10 @@ export const SongIdeasModal: React.FC<SongIdeasModalProps> = ({
   const handleAddSingle = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanTitle = newTitle.replace(/\s+/g, ' ').trim();
-    const cleanNote = newNote.replace(/\s+/g, ' ').trim();
+    const cleanDesc = newDescription.replace(/\s+/g, ' ').trim();
+    const targetAlbum = cleanAlbumName(
+      newAlbum.trim() || (albumFilter !== '__all__' ? albumFilter : DEFAULT_ALBUM_NAME)
+    );
     if (!cleanTitle) {
       setFeedback({ text: 'Escribe un título para agregar la idea.', tone: 'error' });
       return;
@@ -168,23 +212,27 @@ export const SongIdeasModal: React.FC<SongIdeasModalProps> = ({
     const now = Date.now();
     const item: SongIdeaItem = {
       id: `idea_${now}_${Math.random().toString(36).slice(2, 6)}`,
+      album: targetAlbum,
       title: cleanTitle.slice(0, 160),
-      note: cleanNote.slice(0, 400),
-      worked: false,
+      description: cleanDesc.slice(0, 400),
+      done: false,
       createdAt: now,
       updatedAt: now,
     };
     onChangeIdeas([item, ...ideas]);
     setNewTitle('');
-    setNewNote('');
+    setNewDescription('');
     setFilterTab('pending');
-    setFeedback({ text: `Idea "${item.title}" agregada a tu lista.`, tone: 'success' });
+    setFeedback({
+      text: `Idea "${item.title}" agregada en "${item.album}".`,
+      tone: 'success',
+    });
   };
 
-  const handleToggleWorked = (id: string) => {
+  const handleToggleDone = (id: string) => {
     const now = Date.now();
     const next = ideas.map((it) =>
-      it.id === id ? { ...it, worked: !it.worked, updatedAt: now } : it
+      it.id === id ? { ...it, done: !it.done, updatedAt: now } : it
     );
     onChangeIdeas(next);
   };
@@ -196,13 +244,15 @@ export const SongIdeasModal: React.FC<SongIdeasModalProps> = ({
 
   const startEditing = (item: SongIdeaItem) => {
     setEditingId(item.id);
+    setEditAlbum(cleanAlbumName(item.album));
     setEditTitle(item.title);
-    setEditNote(item.note);
+    setEditDescription(item.description);
   };
 
   const commitEdit = (id: string) => {
     const cleanTitle = editTitle.replace(/\s+/g, ' ').trim();
-    const cleanNote = editNote.replace(/\s+/g, ' ').trim();
+    const cleanDesc = editDescription.replace(/\s+/g, ' ').trim();
+    const cleanAlb = cleanAlbumName(editAlbum);
     if (!cleanTitle) {
       setFeedback({ text: 'El título no puede quedar vacío.', tone: 'error' });
       return;
@@ -216,7 +266,13 @@ export const SongIdeasModal: React.FC<SongIdeasModalProps> = ({
     onChangeIdeas(
       ideas.map((it) =>
         it.id === id
-          ? { ...it, title: cleanTitle.slice(0, 160), note: cleanNote.slice(0, 400), updatedAt: now }
+          ? {
+              ...it,
+              album: cleanAlb,
+              title: cleanTitle.slice(0, 160),
+              description: cleanDesc.slice(0, 400),
+              updatedAt: now,
+            }
           : it
       )
     );
@@ -241,7 +297,7 @@ export const SongIdeasModal: React.FC<SongIdeasModalProps> = ({
       URL.revokeObjectURL(url);
     }, 1500);
     setFeedback({
-      text: `Se exportaron ${ideas.length} ideas a "lista_de_ideas_dBdelAlma.txt".`,
+      text: `Se exportaron ${ideas.length} ideas agrupadas por álbum a "lista_de_ideas_dBdelAlma.txt".`,
       tone: 'success',
     });
   };
@@ -252,9 +308,16 @@ export const SongIdeasModal: React.FC<SongIdeasModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="bg-white w-full max-w-3xl max-h-[90vh] rounded-3xl shadow-2xl border border-stone-200 flex flex-col overflow-hidden"
+        className="bg-white w-full max-w-4xl max-h-[90vh] rounded-3xl shadow-2xl border border-stone-200 flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
+        {/* Datalist compartida con los álbumes existentes para autocompletar al agregar o editar */}
+        <datalist id="song-ideas-albums-datalist">
+          {albumOptions.map((opt) => (
+            <option key={opt.name} value={opt.name} />
+          ))}
+        </datalist>
+
         {/* Header */}
         <div className="modal-dark-header px-5 sm:px-6 py-4 bg-stone-900 text-white flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -263,7 +326,7 @@ export const SongIdeasModal: React.FC<SongIdeasModalProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="text-base font-extrabold tracking-tight truncate">
-                Lista de Ideas (.TXT) — Canciones por trabajar
+                Lista de Ideas (.TXT) — Álbumes y Canciones por trabajar
               </h2>
               <p className="text-[11px] text-stone-300 truncate">
                 Sincronizada en Firebase ({userEmail}) + respaldo local automático
@@ -316,16 +379,17 @@ export const SongIdeasModal: React.FC<SongIdeasModalProps> = ({
 
           {showPasteBox && (
             <div className="p-3 rounded-2xl border border-amber-300/70 bg-white space-y-2">
-              <label className="block text-[11px] font-semibold text-stone-600">
-                Pega una idea por línea (opcional:{' '}
-                <code className="font-mono text-amber-700">Título | Descripción o temática</code>):
+              <label className="block text-[11px] font-semibold text-stone-600 leading-relaxed">
+                Soporta encabezados numerados de álbum (<code className="font-mono text-amber-700">1. Nombre del Álbum</code>)
+                y canciones como <code className="font-mono text-amber-700">Título (Descripción)</code> o{' '}
+                <code className="font-mono text-amber-700">Título | Descripción</code>:
               </label>
               <textarea
-                rows={4}
+                rows={5}
                 value={pasteText}
                 onChange={(e) => setPasteText(e.target.value)}
                 placeholder={
-                  '1. Celos Ocultos | Bachata romántica en la playa\n2. Proverbios | Bolero acústico con guitarra\n- Aunque sea tarde'
+                  '1. Enamoramiento, Conquista y Química (Bailable y Fresca)\nMe robaste la mirada (El instante en que se cruzan por primera vez)\nBailando cerca (La primera vez que bailan pegados)\n\n2. Desamor y Nostalgia\nAunque sea tarde (Cuando el arrepentimiento llega después)'
                 }
                 className="w-full px-3 py-2 text-xs bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/30"
               />
@@ -355,19 +419,30 @@ export const SongIdeasModal: React.FC<SongIdeasModalProps> = ({
           <form onSubmit={handleAddSingle} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
             <input
               type="text"
-              value={newTitle}
-              onChange={(e) => setNewTitle(e.target.value)}
-              placeholder="Nueva idea de canción..."
+              list="song-ideas-albums-datalist"
+              value={newAlbum}
+              onChange={(e) => setNewAlbum(e.target.value)}
+              placeholder={
+                albumFilter !== '__all__' ? albumFilter : 'Álbum / Categoría (opcional)...'
+              }
               maxLength={160}
-              className="sm:col-span-5 px-3 py-2 text-xs bg-white border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+              className="sm:col-span-3 px-3 py-2 text-xs bg-white border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/30"
             />
             <input
               type="text"
-              value={newNote}
-              onChange={(e) => setNewNote(e.target.value)}
-              placeholder="Temática o descripción opcional..."
+              value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+              placeholder="Título de la canción..."
+              maxLength={160}
+              className="sm:col-span-4 px-3 py-2 text-xs bg-white border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+            />
+            <input
+              type="text"
+              value={newDescription}
+              onChange={(e) => setNewDescription(e.target.value)}
+              placeholder="Descripción o temática opcional..."
               maxLength={400}
-              className="sm:col-span-5 px-3 py-2 text-xs bg-white border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+              className="sm:col-span-3 px-3 py-2 text-xs bg-white border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/30"
             />
             <button
               type="submit"
@@ -378,17 +453,34 @@ export const SongIdeasModal: React.FC<SongIdeasModalProps> = ({
             </button>
           </form>
 
-          {/* Buscador + Filtros */}
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative flex-1 min-w-[190px]">
+          {/* Buscador + Selector de Álbum + Filtros de estado */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[170px]">
               <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Buscar por título o temática..."
+                placeholder="Buscar título, descripción o álbum..."
                 className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/30"
               />
+            </div>
+
+            <div className="relative min-w-[200px] max-w-xs flex-1 sm:flex-initial">
+              <Disc3 className="w-3.5 h-3.5 text-amber-600 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <select
+                value={albumFilter}
+                onChange={(e) => setAlbumFilter(e.target.value)}
+                aria-label="Filtrar ideas por álbum"
+                className="w-full pl-8 pr-3 py-1.5 text-xs font-semibold bg-white border border-stone-200 rounded-xl text-stone-700 focus:outline-none focus:ring-2 focus:ring-amber-500/30 cursor-pointer"
+              >
+                <option value="__all__">Todos los álbumes ({ideas.length})</option>
+                {albumOptions.map((opt) => (
+                  <option key={opt.name} value={opt.name}>
+                    {opt.name} ({opt.count})
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="flex items-center gap-1.5" role="tablist">
@@ -446,9 +538,11 @@ export const SongIdeasModal: React.FC<SongIdeasModalProps> = ({
               <p className="text-sm font-bold text-stone-700">
                 Aún no has cargado ideas de canciones
               </p>
-              <p className="text-xs text-stone-500 max-w-md mx-auto leading-relaxed">
-                Sube un archivo <strong>.TXT</strong> (una canción por línea o en formato{' '}
-                <code>Título | Temática</code>), pega varias líneas o agrega una idea manualmente arriba.
+              <p className="text-xs text-stone-500 max-w-lg mx-auto leading-relaxed">
+                Sube un archivo <strong>.TXT</strong> con encabezados numerados de álbum (
+                <code>1. Enamoramiento...</code>) y canciones en formato{' '}
+                <code>Título (Descripción)</code> o <code>Título | Descripción</code>, o agrega una idea
+                manualmente arriba.
               </p>
             </div>
           ) : filteredIdeas.length === 0 ? (
@@ -456,37 +550,51 @@ export const SongIdeasModal: React.FC<SongIdeasModalProps> = ({
               {search.trim()
                 ? `No se encontraron ideas que coincidan con "${search}".`
                 : filterTab === 'pending'
-                ? '¡Todas tus ideas ya han sido trabajadas!'
-                : 'Aún no has marcado ninguna idea como trabajada.'}
+                ? '¡Todas las ideas de esta vista ya han sido trabajadas!'
+                : 'Aún no hay ideas marcadas como trabajadas en esta vista.'}
             </div>
           ) : (
             filteredIdeas.map((item) => {
               const isEditing = editingId === item.id;
+              const albumLabel = cleanAlbumName(item.album);
               return (
                 <div
                   key={item.id}
-                  className={`flex flex-wrap sm:flex-nowrap items-center gap-3 px-3.5 py-2.5 rounded-2xl border transition ${
-                    item.worked
+                  className={`flex flex-wrap sm:flex-nowrap items-start sm:items-center gap-3 px-3.5 py-2.5 rounded-2xl border transition ${
+                    item.done
                       ? 'bg-stone-50/70 border-stone-200/70 opacity-75'
                       : 'bg-white border-stone-200 hover:border-amber-400/70'
                   }`}
                 >
                   <button
                     type="button"
-                    onClick={() => handleToggleWorked(item.id)}
-                    title={item.worked ? 'Marcar como pendiente' : 'Marcar como trabajada'}
-                    aria-label={item.worked ? 'Marcar como pendiente' : 'Marcar como trabajada'}
-                    className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition cursor-pointer ${
-                      item.worked
+                    onClick={() => handleToggleDone(item.id)}
+                    title={item.done ? 'Marcar como pendiente' : 'Marcar como trabajada'}
+                    aria-label={item.done ? 'Marcar como pendiente' : 'Marcar como trabajada'}
+                    className={`w-5 h-5 mt-0.5 sm:mt-0 rounded-md border flex items-center justify-center shrink-0 transition cursor-pointer ${
+                      item.done
                         ? 'bg-emerald-600 border-emerald-600 text-white'
                         : 'border-stone-300 bg-white hover:border-amber-500'
                     }`}
                   >
-                    {item.worked && <Check className="w-3.5 h-3.5" />}
+                    {item.done && <Check className="w-3.5 h-3.5" />}
                   </button>
 
                   {isEditing ? (
-                    <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        list="song-ideas-albums-datalist"
+                        value={editAlbum}
+                        onChange={(e) => setEditAlbum(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') commitEdit(item.id);
+                          if (e.key === 'Escape') setEditingId(null);
+                        }}
+                        placeholder="Álbum / Categoría..."
+                        maxLength={160}
+                        className="px-2.5 py-1.5 text-xs bg-stone-50 border border-amber-400 rounded-lg focus:outline-none"
+                      />
                       <input
                         type="text"
                         value={editTitle}
@@ -496,42 +604,52 @@ export const SongIdeasModal: React.FC<SongIdeasModalProps> = ({
                           if (e.key === 'Escape') setEditingId(null);
                         }}
                         autoFocus
+                        placeholder="Título de la canción..."
                         maxLength={160}
                         className="px-2.5 py-1.5 text-xs bg-stone-50 border border-amber-400 rounded-lg focus:outline-none"
                       />
                       <input
                         type="text"
-                        value={editNote}
-                        onChange={(e) => setEditNote(e.target.value)}
+                        value={editDescription}
+                        onChange={(e) => setEditDescription(e.target.value)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') commitEdit(item.id);
                           if (e.key === 'Escape') setEditingId(null);
                         }}
-                        placeholder="Temática o nota..."
+                        placeholder="Descripción o temática..."
                         maxLength={400}
                         className="px-2.5 py-1.5 text-xs bg-stone-50 border border-amber-400 rounded-lg focus:outline-none"
                       />
                     </div>
                   ) : (
                     <div
-                      className="flex-1 min-w-0 cursor-pointer"
+                      className="flex-1 min-w-0 cursor-pointer space-y-1"
                       onClick={() => startEditing(item)}
-                      title="Haz clic para editar título o temática"
+                      title="Haz clic para editar álbum, título o descripción"
                     >
-                      <p
-                        className={`text-xs sm:text-sm font-bold truncate ${
-                          item.worked ? 'line-through text-stone-500' : 'text-stone-900'
-                        }`}
-                      >
-                        {item.title}
-                      </p>
-                      {item.note && (
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <p
-                          className={`text-[11px] truncate ${
-                            item.worked ? 'line-through text-stone-400' : 'text-stone-500'
+                          className={`text-xs sm:text-sm font-bold leading-snug ${
+                            item.done ? 'line-through text-stone-500' : 'text-stone-900'
                           }`}
                         >
-                          {item.note}
+                          {item.title}
+                        </p>
+                        <span
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-200/90 max-w-full truncate"
+                          title={albumLabel}
+                        >
+                          <span aria-hidden="true">💿</span>
+                          <span className="truncate">{albumLabel}</span>
+                        </span>
+                      </div>
+                      {item.description && (
+                        <p
+                          className={`text-[11px] leading-snug ${
+                            item.done ? 'line-through text-stone-400' : 'text-stone-500'
+                          }`}
+                        >
+                          {item.description}
                         </p>
                       )}
                     </div>
@@ -561,7 +679,7 @@ export const SongIdeasModal: React.FC<SongIdeasModalProps> = ({
                           type="button"
                           onClick={() => onWorkNow(item)}
                           className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold shadow-xs transition flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                          title="Crear una canción nueva en el editor con este título y temática, y marcarla como trabajada"
+                          title="Crear una canción nueva en el editor con este título, álbum y descripción, y marcarla como trabajada"
                         >
                           <Play className="w-3 h-3 fill-current" />
                           Trabajar ahora
@@ -570,7 +688,7 @@ export const SongIdeasModal: React.FC<SongIdeasModalProps> = ({
                           type="button"
                           onClick={() => startEditing(item)}
                           className="p-1.5 rounded-lg border border-stone-200 hover:bg-stone-100 text-stone-600 transition cursor-pointer"
-                          title="Editar título o temática"
+                          title="Editar álbum, título o descripción"
                           aria-label={`Editar ${item.title}`}
                         >
                           <Pencil className="w-3.5 h-3.5" />

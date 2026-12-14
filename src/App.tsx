@@ -37,6 +37,8 @@ import {
   subscribeToUserPreferences,
 } from './services/preferencesService';
 import {
+  cleanAlbumName,
+  DEFAULT_ALBUM_NAME,
   loadLocalSongIdeasAsync,
   loadLocalSongIdeasSync,
   saveLocalSongIdeas,
@@ -363,7 +365,7 @@ export default function App() {
   }, [user?.uid]);
 
   const pendingIdeasCount = useMemo(
-    () => songIdeas.filter((it) => !it.worked).length,
+    () => songIdeas.filter((it) => !it.done).length,
     [songIdeas]
   );
 
@@ -481,10 +483,20 @@ export default function App() {
         return;
       }
 
+      const albumLabel = cleanAlbumName(idea.album);
+      const hasRealAlbum = albumLabel !== DEFAULT_ALBUM_NAME;
+      const desc = (idea.description || '').trim();
+      const combinedNotes =
+        hasRealAlbum && desc
+          ? `Álbum: ${albumLabel} — ${desc}`
+          : hasRealAlbum
+          ? `Álbum: ${albumLabel}`
+          : desc;
+
       const nextDraft: SongDraft = {
         ...EMPTY_DRAFT,
         title: idea.title,
-        notes: idea.note || '',
+        notes: combinedNotes,
       };
 
       setSelectedSongId(null);
@@ -492,14 +504,14 @@ export default function App() {
       setHasUnsavedChanges(true);
       setMobilePanel('none');
       setShowIdeasModal(false);
-      if (idea.note.trim()) {
+      if (combinedNotes) {
         setOpenDetailsSignal((n) => n + 1);
       }
 
-      if (!idea.worked) {
+      if (!idea.done) {
         const now = Date.now();
         const updatedIdeas = songIdeasRef.current.map((it) =>
-          it.id === idea.id ? { ...it, worked: true, updatedAt: now } : it
+          it.id === idea.id ? { ...it, done: true, updatedAt: now } : it
         );
         handleChangeSongIdeas(updatedIdeas);
       }

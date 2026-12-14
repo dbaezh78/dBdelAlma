@@ -92,9 +92,10 @@ export interface UserPreferences {
 
 export interface SongIdeaItem {
   id: string;
+  album: string;
   title: string;
-  note: string;
-  worked: boolean;
+  description: string;
+  done: boolean;
   createdAt: number;
   updatedAt: number;
 }
