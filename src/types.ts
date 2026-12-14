@@ -51,6 +51,13 @@ export interface StanzaComment {
   updatedAtMs: number;
 }
 
+export interface LyricTimestampLine {
+  /** Texto limpio de la línea cantada (sin etiquetas [corchetes]) */
+  text: string;
+  /** Timestamp en segundos (null si aún no se ha marcado) */
+  timeSec: number | null;
+}
+
 export interface Song {
   id: string;
   title: string;
@@ -62,6 +69,8 @@ export interface Song {
   sunoUrl: string;
   notes: string;
   stanzaComments: StanzaComment[];
+  lyricsTimestamps?: LyricTimestampLine[];
+  syncedLyricsLrc?: string;
   createdByEmail: string;
   createdByName: string;
   updatedByEmail: string;

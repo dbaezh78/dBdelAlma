@@ -256,6 +256,10 @@
     attrAlbum: initialAttrs.album,
     attrComment: initialAttrs.comment,
 
+    // Metadatos opcionales de letra sincronizada recibidos desde Modo Karaoke
+    syncedLyricsLrc: '',
+    lyricsTimestamps: [],
+
     // Reproducción y scrubber
     isPreviewing: false,
     loopPreview: false,
@@ -7161,6 +7165,85 @@
     openOnlyCard(0, { scroll: false });
   }
 
+  async function checkIncomingKaraokeHandoff() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('fromKaraoke') !== '1' || !('indexedDB' in window)) return;
+
+      const db = await new Promise((resolve, reject) => {
+        const req = window.indexedDB.open('dBdelAlmaKaraokeAudioDB', 1);
+        req.onupgradeneeded = () => {
+          const d = req.result;
+          if (!d.objectStoreNames.contains('song_audio')) {
+            d.createObjectStore('song_audio', { keyPath: 'songKey' });
+          }
+          if (!d.objectStoreNames.contains('video_handoff')) {
+            d.createObjectStore('video_handoff', { keyPath: 'id' });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+
+      const handoff = await new Promise((resolve, reject) => {
+        const tx = db.transaction('video_handoff', 'readonly');
+        const req = tx.objectStore('video_handoff').get('latest');
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error);
+        tx.oncomplete = () => db.close();
+      });
+
+      if (!handoff) return;
+
+      if (handoff.songTitle) {
+        state.songTitle = handoff.songTitle;
+        if (els.songTitleInput) els.songTitleInput.value = handoff.songTitle;
+        state.attrTitleCustom = false;
+        state.attrTitle = handoff.songTitle;
+        syncAttributesInputsFromState();
+        if (els.outputFilenameLabel) {
+          els.outputFilenameLabel.textContent = sanitizeFilename(state.songTitle, state.format);
+        }
+      }
+
+      if (typeof handoff.syncedLyricsLrc === 'string') {
+        state.syncedLyricsLrc = handoff.syncedLyricsLrc;
+      }
+      if (Array.isArray(handoff.lyricsTimestamps)) {
+        state.lyricsTimestamps = handoff.lyricsTimestamps;
+      }
+
+      if (handoff.coverBlob) {
+        state.bgImageBlob = handoff.coverBlob;
+        state.bgImageName = handoff.coverFileName || 'portada_karaoke.jpg';
+        if (els.bgImageLabel) els.bgImageLabel.textContent = state.bgImageName;
+        state.bgImage = await loadImageFromBlob(handoff.coverBlob).catch(() => null);
+        state.dirtyBgImage = true;
+      }
+
+      if (handoff.audioBlob) {
+        await loadAudioFromBlob(
+          handoff.audioBlob,
+          handoff.audioFileName || `${handoff.songTitle || 'audio'}.mp3`,
+          false
+        );
+        state.dirtyAudio = true;
+      }
+
+      const syncedCount = Array.isArray(handoff.lyricsTimestamps)
+        ? handoff.lyricsTimestamps.filter((l) => typeof l.timeSec === 'number').length
+        : 0;
+      showAlert(
+        `🎤 Canción "${state.songTitle}" recibida desde Modo Karaoke${
+          handoff.audioBlob ? ' con su audio listo' : ''
+        }${syncedCount > 0 ? ` y ${syncedCount} líneas sincronizadas (.LRC)` : ''}.`,
+        'success'
+      );
+    } catch (err) {
+      console.warn('No se pudo cargar el envío desde Modo Karaoke:', err);
+    }
+  }
+
   // =========================================================================
   // ARRANQUE
   // =========================================================================
@@ -7178,5 +7261,6 @@
   initCloudIntegration();
   refreshProjectsCount();
   initSongListFromLocalCache();
+  checkIncomingKaraokeHandoff();
   startRenderLoop();
 })();

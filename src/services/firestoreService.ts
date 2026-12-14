@@ -15,7 +15,14 @@ import {
   FIRESTORE_ROOT_COLLECTION,
   FIRESTORE_WORKSPACE_DOC,
 } from '../firebase';
-import type { Song, SongDraft, StanzaComment, SunoTag, SunoTagCategory } from '../types';
+import type {
+  LyricTimestampLine,
+  Song,
+  SongDraft,
+  StanzaComment,
+  SunoTag,
+  SunoTagCategory,
+} from '../types';
 
 /**
  * Todas las colecciones viven estrictamente bajo:
@@ -63,6 +70,24 @@ function sanitizeStanzaComments(raw: unknown): StanzaComment[] {
     .slice(0, 30);
 }
 
+function sanitizeLyricsTimestamps(raw: unknown): LyricTimestampLine[] {
+  if (!Array.isArray(raw)) return [];
+  const out: LyricTimestampLine[] = [];
+  for (let i = 0; i < raw.length && out.length < 400; i += 1) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const text = typeof rec.text === 'string' ? rec.text.replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+    if (!text) continue;
+    const timeSec =
+      typeof rec.timeSec === 'number' && Number.isFinite(rec.timeSec) && rec.timeSec >= 0
+        ? Math.round(rec.timeSec * 100) / 100
+        : null;
+    out.push({ text, timeSec });
+  }
+  return out;
+}
+
 export function subscribeToSongs(
   onData: (songs: Song[]) => void,
   onError: (err: Error) => void
@@ -89,6 +114,8 @@ export function subscribeToSongs(
           sunoUrl: typeof data.sunoUrl === 'string' ? data.sunoUrl : '',
           notes: typeof data.notes === 'string' ? data.notes : '',
           stanzaComments: sanitizeStanzaComments(data.stanzaComments),
+          lyricsTimestamps: sanitizeLyricsTimestamps(data.lyricsTimestamps),
+          syncedLyricsLrc: typeof data.syncedLyricsLrc === 'string' ? data.syncedLyricsLrc : '',
           createdByEmail: typeof data.createdByEmail === 'string' ? data.createdByEmail : '',
           createdByName: typeof data.createdByName === 'string' ? data.createdByName : '',
           updatedByEmail: typeof data.updatedByEmail === 'string' ? data.updatedByEmail : '',
@@ -116,6 +143,8 @@ export async function createSong(
   user: { email: string; displayName: string }
 ): Promise<string> {
   const cleanComments = sanitizeStanzaComments(draft.stanzaComments);
+  const cleanTimestamps = sanitizeLyricsTimestamps(draft.lyricsTimestamps);
+  const cleanLrc = typeof draft.syncedLyricsLrc === 'string' ? draft.syncedLyricsLrc.slice(0, 35000) : '';
   const payload: Record<string, unknown> = {
     title: draft.title.trim().slice(0, 200) || 'Nueva canción sin título',
     stylePrompt: draft.stylePrompt.slice(0, 1500),
@@ -134,6 +163,12 @@ export async function createSong(
   if (cleanComments.length > 0) {
     payload.stanzaComments = cleanComments;
   }
+  if (cleanTimestamps.length > 0) {
+    payload.lyricsTimestamps = cleanTimestamps;
+  }
+  if (cleanLrc) {
+    payload.syncedLyricsLrc = cleanLrc;
+  }
   const docRef = await addDoc(songsCollectionRef(), payload);
   return docRef.id;
 }
@@ -142,9 +177,12 @@ export async function updateSong(
   songId: string,
   draft: SongDraft,
   userEmail: string,
-  hadComments = false
+  hadComments = false,
+  hadSyncedLyrics = false
 ): Promise<void> {
   const cleanComments = sanitizeStanzaComments(draft.stanzaComments);
+  const cleanTimestamps = sanitizeLyricsTimestamps(draft.lyricsTimestamps);
+  const cleanLrc = typeof draft.syncedLyricsLrc === 'string' ? draft.syncedLyricsLrc.slice(0, 35000) : '';
   const payload: Record<string, unknown> = {
     title: draft.title.trim().slice(0, 200) || 'Nueva canción sin título',
     stylePrompt: draft.stylePrompt.slice(0, 1500),
@@ -160,6 +198,10 @@ export async function updateSong(
   // Solo enviar stanzaComments si hay comentarios o si la canción ya tenía comentarios que se borraron
   if (cleanComments.length > 0 || hadComments) {
     payload.stanzaComments = cleanComments;
+  }
+  if (cleanTimestamps.length > 0 || cleanLrc || hadSyncedLyrics) {
+    payload.lyricsTimestamps = cleanTimestamps;
+    payload.syncedLyricsLrc = cleanLrc;
   }
   await updateDoc(songDocRef(songId), payload);
 }

@@ -45,6 +45,7 @@ import {
   saveSongIdeasCloud,
   subscribeToSongIdeas,
 } from './services/songIdeasService';
+import { migrateDraftKaraokeMedia } from './services/karaokeStorageService';
 import { BUILTIN_SUNO_TAGS } from './data/sunoCatalog';
 import type {
   Song,
@@ -73,6 +74,8 @@ const EMPTY_DRAFT: SongDraft = {
   sunoUrl: '',
   notes: '',
   stanzaComments: [],
+  lyricsTimestamps: [],
+  syncedLyricsLrc: '',
 };
 
 function songToDraft(song: Song): SongDraft {
@@ -86,6 +89,8 @@ function songToDraft(song: Song): SongDraft {
     sunoUrl: song.sunoUrl,
     notes: song.notes,
     stanzaComments: song.stanzaComments ?? [],
+    lyricsTimestamps: song.lyricsTimestamps ?? [],
+    syncedLyricsLrc: song.syncedLyricsLrc ?? '',
   };
 }
 
@@ -576,7 +581,10 @@ export default function App() {
     try {
       if (selectedSongId && existingSong) {
         const hadComments = (existingSong.stanzaComments?.length ?? 0) > 0;
-        await updateSong(selectedSongId, draft, user.email, hadComments);
+        const hadSynced =
+          (existingSong.lyricsTimestamps?.length ?? 0) > 0 ||
+          Boolean(existingSong.syncedLyricsLrc);
+        await updateSong(selectedSongId, draft, user.email, hadComments, hadSynced);
         setHasUnsavedChanges(false);
         showToast('Canción actualizada en dBdelAlma');
       } else {
@@ -584,6 +592,7 @@ export default function App() {
           email: user.email,
           displayName: user.displayName || user.email.split('@')[0],
         });
+        await migrateDraftKaraokeMedia('unsaved_draft', newId);
         setSelectedSongId(newId);
         setHasUnsavedChanges(false);
         showToast('¡Canción guardada en dBdelAlma!');
@@ -922,6 +931,7 @@ export default function App() {
 
         {/* Center: Song Document Editor (expands automatically when side panels collapse) */}
         <SongEditor
+          songKey={selectedSongId ?? 'unsaved_draft'}
           draft={draft}
           onChange={handleDraftChange}
           onSave={handleSaveSong}

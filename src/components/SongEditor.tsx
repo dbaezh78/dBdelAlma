@@ -33,6 +33,7 @@ import {
   Users,
   CheckCircle2,
   Archive,
+  Mic2,
 } from 'lucide-react';
 import type { SongDraft, SongStatus, StanzaComment, SunoTag, SunoTagCategory } from '../types';
 import { CATEGORY_META, STYLE_PRESETS } from '../data/sunoCatalog';
@@ -65,8 +66,10 @@ import {
   type CommentModalState,
 } from './StanzaCommentOverlay';
 import { LyricFontDropdown } from './LyricFontDropdown';
+import { KaraokeSyncPanel } from './KaraokeSyncPanel';
 
 interface SongEditorProps {
+  songKey: string;
   draft: SongDraft;
   onChange: (updated: SongDraft) => void;
   onSave: () => Promise<void>;
@@ -135,6 +138,7 @@ Sigue contando la historia en este segundo verso...
 const VERSE_NUMBERS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 
 export const SongEditor: React.FC<SongEditorProps> = ({
+  songKey,
   draft,
   onChange,
   onSave,
@@ -192,7 +196,9 @@ export const SongEditor: React.FC<SongEditorProps> = ({
       setShowExtraDetails(true);
     }
   }, [openDetailsSignal]);
-  const [viewMode, setViewMode] = useState<'sections' | 'full' | 'annotated'>('sections');
+  const [viewMode, setViewMode] = useState<'sections' | 'full' | 'annotated' | 'karaoke'>(
+    'sections'
+  );
   const [activeSectionIdx, setActiveSectionIdx] = useState(0);
   const [showAddSectionPicker, setShowAddSectionPicker] = useState(false);
 
@@ -977,9 +983,22 @@ export const SongEditor: React.FC<SongEditorProps> = ({
                     <Eye className="w-3.5 h-3.5 text-violet-600" />
                     Vista con sentido ({detectedTags.length})
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('karaoke')}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                      viewMode === 'karaoke'
+                        ? 'bg-white text-stone-900 shadow-2xs'
+                        : 'text-stone-600 hover:text-stone-900'
+                    }`}
+                    title="Adjuntar audio MP3/WAV, sincronizar línea por línea (.LRC/.SRT) y cantar en Modo Karaoke"
+                  >
+                    <Mic2 className="w-3.5 h-3.5 text-rose-600" />
+                    Karaoke y Sincronizar Audio
+                  </button>
                 </div>
 
-                {viewMode !== 'annotated' && !isReadOnlyForeignSong && (
+                {viewMode !== 'annotated' && viewMode !== 'karaoke' && !isReadOnlyForeignSong && (
                   <>
                     <button
                       type="button"
@@ -1930,6 +1949,25 @@ export const SongEditor: React.FC<SongEditorProps> = ({
                   );
                 })}
               </div>
+            )}
+
+            {/* ==================== MODE 4: KARAOKE Y SINCRONIZAR AUDIO ==================== */}
+            {viewMode === 'karaoke' && (
+              <KaraokeSyncPanel
+                songKey={songKey}
+                songTitle={draft.title}
+                lyrics={draft.lyrics}
+                lyricsTimestamps={draft.lyricsTimestamps ?? []}
+                isReadOnlyForeignSong={isReadOnlyForeignSong}
+                onUpdateSyncedLyrics={(nextTimestamps, nextLrc) => {
+                  if (isReadOnlyForeignSong) return;
+                  onChange({
+                    ...draft,
+                    lyricsTimestamps: nextTimestamps,
+                    syncedLyricsLrc: nextLrc,
+                  });
+                }}
+              />
             )}
           </section>
         </div>
