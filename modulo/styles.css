@@ -560,6 +560,44 @@ select:disabled {
   cursor: not-allowed;
 }
 
+.input-with-clear {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.input-with-clear input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.input-clear-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.input-clear-btn:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+}
+
+.input-clear-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
 .two-cols {
   display: grid;
   grid-template-columns: 1fr 1fr;

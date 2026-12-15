@@ -243,6 +243,7 @@ function sanitizeSettingsForFirestore(s) {
     dualColorTop: cleanStr(s.dualColorTop || '#ff0000', 16, '#ff0000'),
     dualColorBottom: cleanStr(s.dualColorBottom || '#0066ff', 16, '#0066ff'),
     songTitle: cleanStr(s.songTitle, 200),
+    titleEyebrow: typeof s.titleEyebrow === 'string' ? cleanStr(s.titleEyebrow, 80) : 'Audio Oficial',
     titleFont: cleanStr(s.titleFont || 'Montserrat', 120, 'Montserrat') || 'Montserrat',
     titleSize: clampNum(s.titleSize, 40, 400, 100),
     titlePosX: clampNum(s.titlePosX, -100, 100, 0),

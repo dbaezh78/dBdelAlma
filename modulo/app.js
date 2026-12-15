@@ -190,6 +190,7 @@
     dualColorBottom: '#0066ff',
 
     songTitle: 'Mi Canción del Alma',
+    titleEyebrow: 'Audio Oficial',
     titleFont: 'Montserrat',
     titleSize: 100, // 40..400 (%)
     titlePosX: 0, // -100..100 (%)
@@ -404,6 +405,8 @@
     dualColorBottomHex: document.getElementById('dualColorBottomHex'),
 
     songTitleInput: document.getElementById('songTitleInput'),
+    titleEyebrowInput: document.getElementById('titleEyebrowInput'),
+    btnClearTitleEyebrow: document.getElementById('btnClearTitleEyebrow'),
     titleFontPicker: document.getElementById('titleFontPicker'),
     titleSizeSlider: document.getElementById('titleSizeSlider'),
     titleSizeVal: document.getElementById('titleSizeVal'),
@@ -2287,7 +2290,8 @@
           : defaultBoxLeft + posXNorm * (maxBoxLeft - defaultBoxLeft);
     const anchorX = isVertical ? boxLeft + maxLineW / 2 : boxLeft;
 
-    const topTagExtra = isVertical ? 0 : Math.round(H * 0.026);
+    const eyebrowText = (state.titleEyebrow || '').trim();
+    const topTagExtra = eyebrowText ? Math.round(isVertical ? W * 0.034 : H * 0.026) : 0;
     const bottomRuleExtra = isVertical ? 18 : 0;
     const marginTopY = Math.round(H * 0.03) + titleBlockH + topTagExtra;
     const marginBottomY = Math.round(H * 0.03) + bottomRuleExtra;
@@ -2319,8 +2323,25 @@
     context.scale(scaleMul, scaleMul);
     context.translate(-boxCenterX, -boxCenterY);
 
-    // Ornamento superior/inferior del título ("● Audio Oficial" o barra de acento en 9:16)
-    // Se desplaza exactamente junto con el título en X e Y
+    // Etiqueta superior editable del título ("• [Texto]") — se oculta completamente si está vacía
+    // Se aplica igual en 16:9 y 9:16 y se desplaza junto con el título en X e Y
+    if (eyebrowText) {
+      const tagSize = isVertical ? Math.round(W * 0.024) : Math.round(H * 0.017);
+      context.save();
+      context.font = `700 ${tagSize}px "Montserrat", sans-serif`;
+      context.textAlign = isVertical ? 'center' : 'left';
+      context.textBaseline = 'bottom';
+      context.fillStyle = accent.primary;
+      context.shadowColor = accent.glow;
+      context.shadowBlur = 10 + glowPulse * 12;
+      context.fillText(
+        `•  ${eyebrowText}`,
+        isVertical ? boxCenterX : boxLeft,
+        safeTitleBottomY - lines.length * lineStep - (isVertical ? 8 : 4)
+      );
+      context.restore();
+    }
+
     if (isVertical) {
       const ruleW = Math.min(vizWidth * 0.35, 180);
       context.save();
@@ -2329,17 +2350,6 @@
       context.shadowBlur = 12 + glowPulse * 14;
       drawRoundedRect(context, boxCenterX - ruleW / 2, safeTitleBottomY + 10, ruleW, 4, 2);
       context.fill();
-      context.restore();
-    } else {
-      const tagSize = Math.round(H * 0.017);
-      context.save();
-      context.font = `700 ${tagSize}px "Montserrat", sans-serif`;
-      context.textAlign = 'left';
-      context.textBaseline = 'bottom';
-      context.fillStyle = accent.primary;
-      context.shadowColor = accent.glow;
-      context.shadowBlur = 10 + glowPulse * 12;
-      context.fillText('●  Audio Oficial', boxLeft, safeTitleBottomY - lines.length * lineStep - 4);
       context.restore();
     }
 
@@ -3323,6 +3333,7 @@
       dualColorTop: state.dualColorTop,
       dualColorBottom: state.dualColorBottom,
       songTitle: state.songTitle,
+      titleEyebrow: state.titleEyebrow,
       titleFont: state.titleFont,
       titleSize: state.titleSize,
       titlePosX: state.titlePosX,
@@ -3880,6 +3891,7 @@
     state.dualColorBottom = normalizeHexColor(s.dualColorBottom, '#0066ff');
 
     state.songTitle = typeof s.songTitle === 'string' ? s.songTitle : 'Mi Canción del Alma';
+    state.titleEyebrow = typeof s.titleEyebrow === 'string' ? s.titleEyebrow : 'Audio Oficial';
     state.titleFont = typeof s.titleFont === 'string' && s.titleFont.trim() ? s.titleFont.trim() : 'Montserrat';
     state.titleSize = Math.max(40, Math.min(400, Number(s.titleSize) || 100));
     state.titlePosX =
@@ -4022,6 +4034,9 @@
     syncDualColorControlsUI();
 
     els.songTitleInput.value = state.songTitle;
+    if (els.titleEyebrowInput) {
+      els.titleEyebrowInput.value = state.titleEyebrow;
+    }
     if (titleFontPickerApi) titleFontPickerApi.setValue(state.titleFont);
     els.titleSizeSlider.value = String(state.titleSize);
     els.titleSizeVal.textContent = `${state.titleSize}%`;
@@ -6174,6 +6189,22 @@
       els.outputFilenameLabel.textContent = sanitizeFilename(state.songTitle, state.format);
     });
 
+    if (els.titleEyebrowInput) {
+      els.titleEyebrowInput.addEventListener('input', () => {
+        state.titleEyebrow = els.titleEyebrowInput.value;
+      });
+    }
+
+    if (els.btnClearTitleEyebrow) {
+      els.btnClearTitleEyebrow.addEventListener('click', () => {
+        state.titleEyebrow = '';
+        if (els.titleEyebrowInput) {
+          els.titleEyebrowInput.value = '';
+          els.titleEyebrowInput.focus();
+        }
+      });
+    }
+
     els.titleSizeSlider.addEventListener('input', () => {
       state.titleSize = Math.max(40, Math.min(400, Number(els.titleSizeSlider.value) || 100));
       els.titleSizeVal.textContent = `${state.titleSize}%`;
@@ -6581,6 +6612,7 @@
 
     if (els.btnResetBranding) {
       els.btnResetBranding.addEventListener('click', () => {
+        state.titleEyebrow = 'Audio Oficial';
         state.titleFont = 'Montserrat';
         state.titleSize = 100;
         state.titlePosX = 0;
@@ -6602,6 +6634,7 @@
         state.channelSize = 100;
         state.badgePosX = 0;
         state.badgePosY = 0;
+        if (els.titleEyebrowInput) els.titleEyebrowInput.value = 'Audio Oficial';
         if (titleFontPickerApi) titleFontPickerApi.setValue('Montserrat');
         els.titleSizeSlider.value = '100';
         els.titleSizeVal.textContent = '100%';
