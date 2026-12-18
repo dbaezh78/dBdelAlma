@@ -794,16 +794,26 @@
     window.DBFontPicker.preloadFont(fontKey);
   }
 
+  const NATIVE_MP4_CANDIDATES = [
+    // Level 4.2 / 4.0 soporta 1920×1080 y 1080×1920 Full HD (evita avc1.42E01E Level 3.0 SD-only que causa EncodingError)
+    'video/mp4;codecs=avc1.4d002a,mp4a.40.2',
+    'video/mp4;codecs=avc1.64002a,mp4a.40.2',
+    'video/mp4;codecs=avc1.42E02a,mp4a.40.2',
+    'video/mp4;codecs=avc1.4d0028,mp4a.40.2',
+    'video/mp4;codecs=avc1,mp4a.40.2',
+    'video/mp4;codecs=h264,aac',
+    'video/mp4',
+  ];
+
+  const FALLBACK_WEBM_CANDIDATES = [
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp8,opus',
+    'video/webm',
+  ];
+
   function detectNativeMp4Mime() {
     if (typeof MediaRecorder === 'undefined') return null;
-    const candidates = [
-      'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
-      'video/mp4;codecs=avc1.4d002a,mp4a.40.2',
-      'video/mp4;codecs=avc1,mp4a.40.2',
-      'video/mp4;codecs=h264,aac',
-      'video/mp4',
-    ];
-    for (const mime of candidates) {
+    for (const mime of NATIVE_MP4_CANDIDATES) {
       try {
         if (MediaRecorder.isTypeSupported(mime)) return mime;
       } catch {
@@ -815,12 +825,7 @@
 
   function detectFallbackWebmMime() {
     if (typeof MediaRecorder === 'undefined') return null;
-    const candidates = [
-      'video/webm;codecs=vp9,opus',
-      'video/webm;codecs=vp8,opus',
-      'video/webm',
-    ];
-    for (const mime of candidates) {
+    for (const mime of FALLBACK_WEBM_CANDIDATES) {
       try {
         if (MediaRecorder.isTypeSupported(mime)) return mime;
       } catch {
@@ -828,6 +833,88 @@
       }
     }
     return null;
+  }
+
+  async function buildSupportedExportProfiles(width, height, videoBitrate, audioBitrate) {
+    if (typeof MediaRecorder === 'undefined') return [];
+    const profiles = [];
+    const seenKeys = new Set();
+
+    const pushProfile = (mimeType, isNativeMp4, vBps, aBps, label) => {
+      const key = `${mimeType}|${vBps || 'auto'}|${aBps || 'auto'}`;
+      if (seenKeys.has(key)) return;
+      seenKeys.add(key);
+      profiles.push({
+        mimeType,
+        isNativeMp4,
+        videoBitsPerSecond: vBps,
+        audioBitsPerSecond: aBps,
+        label,
+      });
+    };
+
+    // 1) Probar candidatos MP4 nativos verificando compatibilidad real con la resolución del canvas
+    for (const mime of NATIVE_MP4_CANDIDATES) {
+      let supported = false;
+      try {
+        supported = MediaRecorder.isTypeSupported(mime);
+      } catch {
+        supported = false;
+      }
+      if (!supported) continue;
+
+      // Si el navegador expone WebCodecs VideoEncoder, filtrar perfiles avc1.xxxxxx que rechacen esta resolución
+      const avcMatch = mime.match(/avc1\.[0-9a-fA-F]{6}/);
+      if (
+        avcMatch &&
+        typeof window.VideoEncoder !== 'undefined' &&
+        typeof window.VideoEncoder.isConfigSupported === 'function'
+      ) {
+        try {
+          const check = await window.VideoEncoder.isConfigSupported({
+            codec: avcMatch[0],
+            width,
+            height,
+            bitrate: videoBitrate,
+            framerate: 30,
+          });
+          if (!check || !check.supported) {
+            continue;
+          }
+        } catch {
+          // Si falla el sondeo, mantener como candidato de respaldo
+        }
+      }
+
+      pushProfile(mime, true, videoBitrate, audioBitrate, mime);
+    }
+
+    // Respaldo MP4 genérico dejando que el navegador elija bitrate/perfil automáticamente
+    const genericMp4 = detectNativeMp4Mime();
+    if (genericMp4) {
+      pushProfile(genericMp4, true, undefined, undefined, `${genericMp4} (auto bitrate)`);
+    }
+    try {
+      if (MediaRecorder.isTypeSupported('video/mp4')) {
+        pushProfile('video/mp4', true, undefined, undefined, 'video/mp4 (auto)');
+      }
+    } catch {
+      // Ignorar
+    }
+
+    // 2) Respaldo WebM (VP9/VP8 + Opus) que luego FFmpeg.wasm convierte automáticamente a MP4
+    for (const mime of FALLBACK_WEBM_CANDIDATES) {
+      try {
+        if (MediaRecorder.isTypeSupported(mime)) {
+          pushProfile(mime, false, videoBitrate, audioBitrate, mime);
+          pushProfile(mime, false, undefined, undefined, `${mime} (auto bitrate)`);
+        }
+      } catch {
+        // Ignorar
+      }
+    }
+
+    return profiles;
   }
 
   function updateEncoderBadge() {
@@ -5449,11 +5536,18 @@
   async function startExportMp4() {
     if (!state.audioBuffer || state.isExporting) return;
 
-    const nativeMp4Mime = detectNativeMp4Mime();
-    const fallbackWebmMime = detectFallbackWebmMime();
-    const chosenMime = nativeMp4Mime || fallbackWebmMime;
+    const duration = Math.max(1, state.trimEnd - state.trimStart);
+    const filename = sanitizeFilename(state.songTitle, state.format);
+    const videoBitrate = state.quality === '1080' ? 8_500_000 : 4_800_000;
+    const audioBitrate = 192_000;
+    const exportProfiles = await buildSupportedExportProfiles(
+      els.canvas.width,
+      els.canvas.height,
+      videoBitrate,
+      audioBitrate
+    );
 
-    if (!chosenMime) {
+    if (exportProfiles.length === 0) {
       showAlert(
         'Tu navegador no soporta MediaRecorder para exportar video. Usa Google Chrome o Microsoft Edge actualizado.',
         'error'
@@ -5464,11 +5558,6 @@
     stopPlayback(true);
     showAlert('', 'info');
 
-    const duration = Math.max(1, state.trimEnd - state.trimStart);
-    const isNativeMp4 = Boolean(nativeMp4Mime);
-    const filename = sanitizeFilename(state.songTitle, state.format);
-    const videoBitrate = state.quality === '1080' ? 8_500_000 : 4_800_000;
-    const audioBitrate = 192_000;
     const estimatedMp4Bytes = ((videoBitrate + audioBitrate) / 8) * duration;
     const isExpectedHeavyMp4 = estimatedMp4Bytes > LOCAL_SAVE_THRESHOLD_BYTES;
 
@@ -5483,173 +5572,275 @@
       directDiskHandle = await pickLocalFileHandle(filename, 'Video MP4', 'video/mp4', '.mp4');
     }
 
-    const useOpfsDiskBuffer = Boolean(
-      isNativeMp4 && estimatedMp4Bytes > STREAM_TO_DISK_THRESHOLD_BYTES
-    );
-
     state.isExporting = true;
     state.exportCancelled = false;
     activeTrimDuration = duration;
     setControlsDisabled(true);
     setPlaybackStatus(`Renderizando ${filename}...`, 'recording');
-    setExportProgress(
-      0,
-      useOpfsDiskBuffer
-        ? 'Iniciando grabación con búfer en disco local (sin saturar RAM)...'
-        : 'Iniciando captura de video y audio sincronizado...'
-    );
+    setExportProgress(0, 'Iniciando captura de video y audio sincronizado...');
 
     let exportStream = null;
     let exportAudioCtx = null;
     let opfsTemp = null;
     let opfsWriteFailed = false;
 
+    const cleanupAttemptResources = async () => {
+      if (exportSafetyTimer) {
+        clearInterval(exportSafetyTimer);
+        exportSafetyTimer = null;
+      }
+      if (activeSource) {
+        try {
+          activeSource.stop();
+        } catch {
+          // Ya detenido
+        }
+        activeSource = null;
+      }
+      if (activeRecorder && activeRecorder.state !== 'inactive') {
+        try {
+          activeRecorder.stop();
+        } catch {
+          // Ya inactivo
+        }
+      }
+      activeRecorder = null;
+      if (exportStream) {
+        exportStream.getTracks().forEach((t) => t.stop());
+        exportStream = null;
+      }
+      if (exportAudioCtx) {
+        await exportAudioCtx.close().catch(() => {});
+        exportAudioCtx = null;
+      }
+      if (opfsTemp) {
+        await opfsTemp.writable.abort().catch(() => {});
+        await opfsTemp.cleanup();
+        opfsTemp = null;
+      }
+    };
+
     try {
-      if (useOpfsDiskBuffer) {
-        opfsTemp = await createTempOpfsStream(`db_export_${Date.now()}.mp4`);
-      }
-
-      const AC = window.AudioContext || window.webkitAudioContext;
-      exportAudioCtx = new AC();
-      if (exportAudioCtx.state === 'suspended') {
-        await exportAudioCtx.resume();
-      }
-
-      const source = exportAudioCtx.createBufferSource();
-      source.buffer = state.audioBuffer;
-
-      const analyser = createReactiveAnalyser(exportAudioCtx);
-      const gainNode = exportAudioCtx.createGain();
-      const dest = exportAudioCtx.createMediaStreamDestination();
-
-      source.connect(analyser);
-      analyser.connect(gainNode);
-      gainNode.connect(dest);
-
-      if (els.monitorAudioExport.checked) {
-        gainNode.connect(exportAudioCtx.destination);
-      }
-
-      const videoStream = els.canvas.captureStream(30);
-      exportStream = new MediaStream([
-        ...videoStream.getVideoTracks(),
-        ...dest.stream.getAudioTracks(),
-      ]);
-
-      const recorder = new MediaRecorder(exportStream, {
-        mimeType: chosenMime,
-        videoBitsPerSecond: videoBitrate,
-        audioBitsPerSecond: audioBitrate,
-      });
-      activeRecorder = recorder;
-
-      const chunks = [];
+      let chosenMime = exportProfiles[0].mimeType;
+      let isNativeMp4 = exportProfiles[0].isNativeMp4;
+      let chunks = [];
       let streamedBytes = 0;
       let streamWriteChain = Promise.resolve();
-      recorder.ondataavailable = (e) => {
-        if (!e.data || e.data.size <= 0) return;
-        if (opfsTemp && !opfsWriteFailed) {
-          const piece = e.data;
-          streamedBytes += piece.size;
-          streamWriteChain = streamWriteChain
-            .then(() => opfsTemp.writable.write(piece))
-            .catch((writeErr) => {
-              console.warn('Error escribiendo fragmento en OPFS, cambiando a memoria:', writeErr);
-              opfsWriteFailed = true;
-              chunks.push(piece);
-            });
-        } else {
-          chunks.push(e.data);
-        }
-      };
+      let recordedSuccessfully = false;
+      let lastEncoderError = null;
 
-      const recordingFinished = new Promise((resolve, reject) => {
-        recorder.onstop = () => resolve();
-        recorder.onerror = (e) => reject(e.error || new Error('Error grabando el video.'));
-      });
+      for (let pIdx = 0; pIdx < exportProfiles.length; pIdx += 1) {
+        if (state.exportCancelled) break;
+        const profile = exportProfiles[pIdx];
+        chosenMime = profile.mimeType;
+        isNativeMp4 = profile.isNativeMp4;
+        chunks = [];
+        streamedBytes = 0;
+        streamWriteChain = Promise.resolve();
+        opfsWriteFailed = false;
 
-      activeSource = source;
-      activeAnalyser = analyser;
-      activeFreqData = new Uint8Array(analyser.frequencyBinCount);
-      activeTimeData = new Uint8Array(analyser.fftSize);
+        const useOpfsDiskBuffer = Boolean(
+          isNativeMp4 && estimatedMp4Bytes > STREAM_TO_DISK_THRESHOLD_BYTES
+        );
 
-      renderFrame(0, duration, true);
-
-      const startAt = exportAudioCtx.currentTime + 0.05;
-      const introDur =
-        state.introEffect === 'none' ? 0 : Math.min(state.introDuration, duration * 0.5);
-      const outroDur =
-        state.outroEffect === 'none' ? 0 : Math.min(state.outroDuration, duration * 0.5);
-
-      if (introDur > 0) {
-        gainNode.gain.setValueAtTime(0.001, startAt);
-        gainNode.gain.linearRampToValueAtTime(1, startAt + Math.max(0.05, introDur * 0.65));
-      } else {
-        gainNode.gain.setValueAtTime(1, startAt);
-      }
-
-      if (outroDur > 0) {
-        gainNode.gain.setValueAtTime(1, startAt + Math.max(0.1, duration - outroDur));
-        gainNode.gain.linearRampToValueAtTime(0.001, startAt + duration);
-      }
-
-      recorder.start(250);
-      source.start(startAt, state.trimStart, duration);
-
-      await new Promise((resolveLoop) => {
-        let stopped = false;
-
-        const finishCapture = () => {
-          if (stopped) return;
-          stopped = true;
-          if (exportSafetyTimer) {
-            clearInterval(exportSafetyTimer);
-            exportSafetyTimer = null;
-          }
-          try {
-            source.stop();
-          } catch {
-            // Ya finalizado
-          }
-          if (recorder.state !== 'inactive') {
-            recorder.stop();
-          }
-          resolveLoop();
-        };
-
-        const stepFrame = () => {
-          if (stopped) return;
-          if (state.exportCancelled) {
-            finishCapture();
-            return;
-          }
-
-          const elapsed = Math.max(0, exportAudioCtx.currentTime - startAt);
-          const clampedElapsed = Math.min(elapsed, duration);
-          renderFrame(clampedElapsed, duration, true);
-
-          updateScrubberUI(clampedElapsed, duration);
-          const ratio = Math.min(1, clampedElapsed / duration);
-          const maxCapturePct = isNativeMp4 ? 88 : 74;
-          const pct = Math.round(ratio * maxCapturePct);
+        try {
           setExportProgress(
-            pct,
-            `Renderizando video y audio... (${formatTime(clampedElapsed)} / ${formatTime(duration)})`
+            0,
+            pIdx > 0
+              ? `Ajustando codificador compatible (${profile.label})...`
+              : useOpfsDiskBuffer
+                ? 'Iniciando grabación con búfer en disco local (sin saturar RAM)...'
+                : 'Iniciando captura de video y audio sincronizado...'
           );
 
-          if (elapsed >= duration + 0.08) {
-            finishCapture();
+          if (useOpfsDiskBuffer) {
+            opfsTemp = await createTempOpfsStream(`db_export_${Date.now()}.mp4`);
           }
-        };
 
-        exportSafetyTimer = setInterval(stepFrame, 33);
-        source.onended = () => {
-          renderFrame(duration, duration, true);
-          setTimeout(finishCapture, 120);
-        };
-      });
+          const AC = window.AudioContext || window.webkitAudioContext;
+          exportAudioCtx = new AC();
+          if (exportAudioCtx.state === 'suspended') {
+            await exportAudioCtx.resume();
+          }
 
-      await recordingFinished;
+          const source = exportAudioCtx.createBufferSource();
+          source.buffer = state.audioBuffer;
+
+          const analyser = createReactiveAnalyser(exportAudioCtx);
+          const gainNode = exportAudioCtx.createGain();
+          const dest = exportAudioCtx.createMediaStreamDestination();
+
+          source.connect(analyser);
+          analyser.connect(gainNode);
+          gainNode.connect(dest);
+
+          if (els.monitorAudioExport.checked) {
+            gainNode.connect(exportAudioCtx.destination);
+          }
+
+          const videoStream = els.canvas.captureStream(30);
+          exportStream = new MediaStream([
+            ...videoStream.getVideoTracks(),
+            ...dest.stream.getAudioTracks(),
+          ]);
+
+          const recorderOpts = { mimeType: chosenMime };
+          if (profile.videoBitsPerSecond) {
+            recorderOpts.videoBitsPerSecond = profile.videoBitsPerSecond;
+          }
+          if (profile.audioBitsPerSecond) {
+            recorderOpts.audioBitsPerSecond = profile.audioBitsPerSecond;
+          }
+          const recorder = new MediaRecorder(exportStream, recorderOpts);
+          activeRecorder = recorder;
+
+          recorder.ondataavailable = (e) => {
+            if (!e.data || e.data.size <= 0) return;
+            if (opfsTemp && !opfsWriteFailed) {
+              const piece = e.data;
+              streamedBytes += piece.size;
+              streamWriteChain = streamWriteChain
+                .then(() => opfsTemp.writable.write(piece))
+                .catch((writeErr) => {
+                  console.warn('Error escribiendo fragmento en OPFS, cambiando a memoria:', writeErr);
+                  opfsWriteFailed = true;
+                  chunks.push(piece);
+                });
+            } else {
+              chunks.push(e.data);
+            }
+          };
+
+          let recorderFailedErr = null;
+          let abortLoopEarly = null;
+          const recordingFinished = new Promise((resolve, reject) => {
+            recorder.onstop = () => {
+              if (recorderFailedErr) reject(recorderFailedErr);
+              else resolve();
+            };
+            recorder.onerror = (e) => {
+              recorderFailedErr = e.error || new Error('Error grabando el video.');
+              if (abortLoopEarly) abortLoopEarly();
+              reject(recorderFailedErr);
+            };
+          });
+
+          activeSource = source;
+          activeAnalyser = analyser;
+          activeFreqData = new Uint8Array(analyser.frequencyBinCount);
+          activeTimeData = new Uint8Array(analyser.fftSize);
+
+          renderFrame(0, duration, true);
+
+          const startAt = exportAudioCtx.currentTime + 0.05;
+          const introDur =
+            state.introEffect === 'none' ? 0 : Math.min(state.introDuration, duration * 0.5);
+          const outroDur =
+            state.outroEffect === 'none' ? 0 : Math.min(state.outroDuration, duration * 0.5);
+
+          if (introDur > 0) {
+            gainNode.gain.setValueAtTime(0.001, startAt);
+            gainNode.gain.linearRampToValueAtTime(1, startAt + Math.max(0.05, introDur * 0.65));
+          } else {
+            gainNode.gain.setValueAtTime(1, startAt);
+          }
+
+          if (outroDur > 0) {
+            gainNode.gain.setValueAtTime(1, startAt + Math.max(0.1, duration - outroDur));
+            gainNode.gain.linearRampToValueAtTime(0.001, startAt + duration);
+          }
+
+          recorder.start(250);
+          source.start(startAt, state.trimStart, duration);
+
+          await new Promise((resolveLoop) => {
+            let stopped = false;
+
+            const finishCapture = () => {
+              if (stopped) return;
+              stopped = true;
+              if (exportSafetyTimer) {
+                clearInterval(exportSafetyTimer);
+                exportSafetyTimer = null;
+              }
+              try {
+                source.stop();
+              } catch {
+                // Ya finalizado
+              }
+              if (recorder.state !== 'inactive') {
+                try {
+                  recorder.stop();
+                } catch {
+                  // Ya detenido por error
+                }
+              }
+              resolveLoop();
+            };
+
+            abortLoopEarly = finishCapture;
+
+            const stepFrame = () => {
+              if (stopped) return;
+              if (state.exportCancelled || recorderFailedErr) {
+                finishCapture();
+                return;
+              }
+
+              const elapsed = Math.max(0, exportAudioCtx.currentTime - startAt);
+              const clampedElapsed = Math.min(elapsed, duration);
+              renderFrame(clampedElapsed, duration, true);
+
+              updateScrubberUI(clampedElapsed, duration);
+              const ratio = Math.min(1, clampedElapsed / duration);
+              const maxCapturePct = isNativeMp4 ? 88 : 74;
+              const pct = Math.round(ratio * maxCapturePct);
+              setExportProgress(
+                pct,
+                `Renderizando video y audio... (${formatTime(clampedElapsed)} / ${formatTime(duration)})`
+              );
+
+              if (elapsed >= duration + 0.08) {
+                finishCapture();
+              }
+            };
+
+            exportSafetyTimer = setInterval(stepFrame, 33);
+            source.onended = () => {
+              renderFrame(duration, duration, true);
+              setTimeout(finishCapture, 120);
+            };
+          });
+
+          await recordingFinished;
+          recordedSuccessfully = true;
+          break;
+        } catch (attemptErr) {
+          lastEncoderError = attemptErr;
+          const errName = attemptErr && attemptErr.name ? attemptErr.name : '';
+          const errMsg = attemptErr && attemptErr.message ? attemptErr.message : String(attemptErr);
+          const isEncoderConfigErr =
+            errName === 'EncodingError' ||
+            errName === 'NotSupportedError' ||
+            errMsg.toLowerCase().includes('encoder configuration') ||
+            errMsg.toLowerCase().includes('not supported');
+
+          await cleanupAttemptResources();
+
+          if (isEncoderConfigErr && pIdx < exportProfiles.length - 1 && !state.exportCancelled) {
+            console.warn(
+              `[Export] Codificador "${profile.label}" no soportado para ${els.canvas.width}x${els.canvas.height}, probando siguiente respaldo...`,
+              attemptErr
+            );
+            continue;
+          }
+          throw attemptErr;
+        }
+      }
+
+      if (!recordedSuccessfully && !state.exportCancelled) {
+        throw lastEncoderError || new Error('Ningún codificador de video compatible pudo iniciar.');
+      }
 
       if (opfsTemp) {
         await streamWriteChain;
