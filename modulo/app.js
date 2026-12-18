@@ -795,14 +795,12 @@
   }
 
   const NATIVE_MP4_CANDIDATES = [
-    // Level 4.2 / 4.0 soporta 1920×1080 y 1080×1920 Full HD (evita avc1.42E01E Level 3.0 SD-only que causa EncodingError)
-    'video/mp4;codecs=avc1.4d002a,mp4a.40.2',
-    'video/mp4;codecs=avc1.64002a,mp4a.40.2',
-    'video/mp4;codecs=avc1.42E02a,mp4a.40.2',
-    'video/mp4;codecs=avc1.4d0028,mp4a.40.2',
-    'video/mp4;codecs=avc1,mp4a.40.2',
+    // Priorizar MP4 auto-negociado y perfiles H.264 Level 4.2/4.0 Full HD (1920x1080 y 1080x1920)
     'video/mp4;codecs=h264,aac',
     'video/mp4',
+    'video/mp4;codecs=avc1.4d002a,mp4a.40.2',
+    'video/mp4;codecs=avc1.64002a,mp4a.40.2',
+    'video/mp4;codecs=avc1,mp4a.40.2',
   ];
 
   const FALLBACK_WEBM_CANDIDATES = [
@@ -5539,7 +5537,8 @@
     const duration = Math.max(1, state.trimEnd - state.trimStart);
     const filename = sanitizeFilename(state.songTitle, state.format);
     const videoBitrate = state.quality === '1080' ? 8_500_000 : 4_800_000;
-    const audioBitrate = 192_000;
+    // 128 kbps es el bitrate AAC universalmente soportado por Windows Media Foundation a 48 kHz
+    const audioBitrate = 128_000;
     const exportProfiles = await buildSupportedExportProfiles(
       els.canvas.width,
       els.canvas.height,
@@ -5658,7 +5657,12 @@
           }
 
           const AC = window.AudioContext || window.webkitAudioContext;
-          exportAudioCtx = new AC();
+          try {
+            // Forzar 48 kHz estándar para evitar EncodingError de AAC en PCs con audio a 96/192 kHz
+            exportAudioCtx = new AC({ sampleRate: 48000 });
+          } catch {
+            exportAudioCtx = new AC();
+          }
           if (exportAudioCtx.state === 'suspended') {
             await exportAudioCtx.resume();
           }
